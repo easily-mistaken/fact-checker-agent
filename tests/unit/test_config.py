@@ -1,0 +1,87 @@
+import pytest
+from pydantic import ValidationError
+
+from factcheck.config import ConfigError, Settings
+from factcheck.llm import build_llm_client
+
+
+def make(**kwargs: object) -> Settings:
+    return Settings(_env_file=None, **kwargs)
+
+
+def test_defaults_match_spec() -> None:
+    s = make()
+    assert (s.extract.model, s.extract.effort, s.extract.max_output_tokens) == ("gpt-6.2-sol", "low", 8000)
+    assert (s.verify.model, s.verify.effort, s.verify.max_output_tokens) == ("gpt-6-luna", "none", 1000)
+    assert (s.synth.model, s.synth.effort, s.synth.max_output_tokens) == ("gpt-6.1-terra", "none", 1000)
+    assert s.votes_k == 3
+    assert (s.llm.max_in_flight, s.llm.timeout_s, s.llm.sdk_max_retries) == (16, 60.0, 2)
+    assert s.allow_unlocked_prompts is False
+    assert s.openai_api_key is None
+
+
+def test_ping_inherits_verify_model_and_effort() -> None:
+    s = make(verify={"model": "m-verify", "effort": "low"})
+    assert (s.ping.model, s.ping.effort, s.ping.max_output_tokens) == ("m-verify", "low", 200)
+
+
+def test_ping_can_override_model_and_effort() -> None:
+    s = make(ping={"model": "m-ping", "effort": "high"})
+    assert (s.ping.model, s.ping.effort) == ("m-ping", "high")
+
+
+def test_partial_nested_env_override_keeps_other_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FACTCHECK_VERIFY__MODEL", "gpt-other")
+    monkeypatch.setenv("FACTCHECK_LLM__MAX_IN_FLIGHT", "4")
+    s = make()
+    assert (s.verify.model, s.verify.effort, s.verify.max_output_tokens) == ("gpt-other", "none", 1000)
+    assert s.ping.model == "gpt-other"
+    assert s.llm.max_in_flight == 4
+    assert s.llm.timeout_s == 60.0
+
+
+def test_api_key_read_without_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    s = make()
+    assert s.openai_api_key is not None
+    assert s.openai_api_key.get_secret_value() == "sk-test"
+    assert "sk-test" not in repr(s)
+
+
+def test_prompt_id() -> None:
+    s = make(extract={"prompt": "v2"})
+    assert s.prompt_id("extract") == "extract@v2"
+    assert s.prompt_id("ping") == "ping@v1"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"votes_k": 4},
+        {"votes_k": 0},
+        {"llm": {"max_in_flight": 0}},
+        {"llm": {"timeout_s": -1}},
+        {"verify": {"effort": "extreme"}},
+        {"extract": {"prompt": "1"}},
+        {"synth": {"max_output_tokens": 0}},
+        {"log_format": "xml"},
+    ],
+)
+def test_invalid_values_fail_when_built(kwargs: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        make(**kwargs)
+
+
+def test_build_llm_client_needs_a_key() -> None:
+    with pytest.raises(ConfigError, match="OPENAI_API_KEY"):
+        build_llm_client(make())
+
+
+async def test_build_llm_client_uses_llm_settings() -> None:
+    client = build_llm_client(make(OPENAI_API_KEY="sk-test", llm={"max_in_flight": 3, "timeout_s": 5}))
+    try:
+        assert client._client.timeout == 5
+        assert client._client.max_retries == 2
+        assert client._semaphore._value == 3
+    finally:
+        await client.aclose()

@@ -1,0 +1,37 @@
+[project]
+name = "factcheck"
+version = "0.1.0"
+description = "Extracts the factual claims in an article, verifies each with LLM votes, and reports per claim verdicts."
+authors = [
+    { name = "easily-mistaken", email = "choubeyprajjwal@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "jinja2>=3.1.6",
+    "openai>=3.68.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "rich>=15.0.0",
+    "structlog>=26.1.0",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+factcheck = "factcheck.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not live'"
+markers = ["live: calls the real OpenAI API (needs OPENAI_API_KEY); run with `uv run pytest -m live`"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

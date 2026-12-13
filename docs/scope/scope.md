@@ -1,0 +1,158 @@
+# Scope: Fact Checking Agent
+
+A service that takes an English article, extracts its atomic factual claims, verifies each one with several LLM votes, and returns per claim verdicts with text spans plus a short summary. It is a learning and portfolio project: the goal is to get the LLM harness right (structured output, parallel calls, partial failure, retries, idempotency, voting, evals). Source of truth for the design: [docs/BRIEF.md](../BRIEF.md).
+
+**Build approach:** Skateboard (ship the smallest usable whole first, a CLI that fact checks one article, then grow it release by release, each one still working).
+**Workflow:** Beta (after `/develop`: `/check verify`, then `/test`). The project default level of rigor. `/architect` is the recommended first stop for a feature with a real decision, but skippable when you already know the build. Any feature can carry its own tag (e.g. `· GA`) to do more or less.
+
+_These are recommendations to keep your build orderly, not requirements. Skip anything that does not fit: if you already know how to build a feature, use `/develop` and skip `/architect`. You decide when a feature is `done`._
+
+## At a glance
+
+| # | Feature | Phase | Status |
+|---|---------|-------|--------|
+| 1 | Stack & architecture | Foundation | in-progress |
+| 2 | Coding standards & tooling | Foundation | planned |
+| 3 | Claim extraction | Release 1 | planned |
+| 4 | Claim verification with voting | Release 1 | planned |
+| 5 | Report synthesis & CLI run | Release 1 | planned |
+| 6 | Eval datasets | Release 2 | planned |
+| 7 | Eval harness & scoring | Release 2 | planned |
+| 8 | Data model | Release 3 | planned |
+| 9 | Job queue & outbox | Release 3 | planned |
+| 10 | Resumable pipeline worker | Release 3 | planned |
+| 11 | Article API | Release 3 | planned |
+| 12 | Rate limit & retry policy | Release 4 | planned |
+| 13 | Fault injection suite | Release 4 | planned |
+| 14 | Design system & UI foundation | Release 5 | planned |
+| 15 | Live verdict stream | Release 5 | planned |
+| 16 | Fact check results page | Release 5 | planned |
+
+## Foundations
+
+### 1. Stack & architecture
+Python, FastAPI, Pydantic, Postgres and asyncio are already chosen. This spec settles the rest: project layout, the LLM provider and models for extraction vs verification (you have an OpenAI key), the structured output client, prompt versioning, and config. Then scaffold a runnable project.
+**Done when:** the decisions are recorded in a spec, and the empty scaffold installs, runs, and calls the chosen model once with a typed response.
+spec [0001](../specs/0001-stack-architecture/index.md) · code in [src/factcheck/](../../src/factcheck/)
+- [x] Decide the stack (spec): `/architect stack & architecture`
+- [x] Scaffold from the decision: `/develop stack & architecture`
+- [ ] Verify it: `/check verify stack & architecture`
+- [ ] Test it: `/test stack & architecture`
+
+### 2. Coding standards & tooling
+Capture conventions from the real scaffold, then install lint, format, type checking, and pre commit hooks so all later code follows them.
+**Done when:** root `AGENTS.md` reflects the real stack, and lint, format, and type checks run clean.
+- [ ] Capture conventions + tooling choices: `/audit`
+
+## Release 1: Fact check one article from the CLI (M0)
+
+### 3. Claim extraction · needs a decision
+The most important prompt (`extract@v1`): turn an article into atomic, self contained, opinion free claims, each with an exact `quote`. IDs and spans are computed in code, never by the LLM.
+**Done when:** a sample article yields typed claims with pronouns resolved; each quote maps to a span (exact match, then fuzzy, else `null`); zero claims is logged and flagged, not retried blindly.
+- [ ] Design it (spec): `/architect claim extraction`
+
+### 4. Claim verification with voting · needs a decision
+Verify each claim with k=3 independent votes (`verify@v1`), in parallel under a semaphore. The majority sets the verdict, and vote agreement sets the confidence.
+**Done when:** every claim gets a verdict, an agreement based confidence, and the vote breakdown; a three way split resolves to `unverifiable`; in flight calls never exceed the configured cap.
+- [ ] Design it (spec): `/architect claim verification with voting`
+
+### 5. Report synthesis & CLI run
+Write the 2 to 4 sentence summary (`synth@v1`) from verdicts and totals computed in code, and wire extract, verify, and synthesise into one CLI command that prints a results table. BRIEF §5.3 already decides the prompt and rules.
+**Done when:** one command runs end to end on a sample article and prints claims, verdicts, votes, and summary; the numbers in the summary are checked in code against the real totals.
+- [ ] Build it: `/develop report synthesis & CLI run`
+
+## Release 2: Measure it (M1)
+
+### 6. Eval datasets · needs a decision
+Hand labelled data: 10 to 20 seeded Wikipedia style paragraphs with facts deliberately changed, plus an adversarial set (opinions posing as facts, tautologies, pronoun chains, compound sentences, true facts with a false conclusion). Needs a decision on the label format and expected claim lists.
+**Done when:** both sets exist in a versioned format, with expected claims and expected verdicts for every item.
+- [ ] Design it (spec): `/architect eval datasets`
+
+### 7. Eval harness & scoring · needs a decision
+One command scores extraction and verification on the datasets, and stores scores with prompt versions and model IDs. Matching extracted claims against expected claims is the real decision here.
+**Done when:** a run reports extraction recall, precision, atomicity, and span located rate, plus verification accuracy, confusion matrix, unverifiable rate, and accuracy by agreement level; baseline scores are saved per prompt version.
+- [ ] Design it (spec): `/architect eval harness & scoring`
+
+## Release 3: Async service (M2)
+
+### 8. Data model · needs a decision
+Postgres tables for articles, claims, votes, and reports: status lifecycles, a content addressed article ID, unique keys that make every write idempotent, and the prompt version and model ID on every vote and report.
+**Done when:** the schema supports resume from any state, one vote per `(claim, sample)` enforced by a constraint, and a retry count and error on failed articles, without a breaking migration later.
+- [ ] Design it (spec): `/architect data model`
+
+### 9. Job queue & outbox · needs a decision
+Store the article and enqueue it atomically, so a crash between the two never strands work. Settles the open queue decision (Postgres `SKIP LOCKED`, Redis, or SQS).
+**Done when:** a submitted article is always picked up exactly by one worker at a time, even after a crash right after insert; redelivery is safe.
+- [ ] Design it (spec): `/architect job queue & outbox`
+
+### 10. Resumable pipeline worker · needs a decision
+Run the Release 1 pipeline inside a worker: take a lease on the article, persist after every step, run only missing (claim, sample) tasks on resume, and move a poison article to `failed` after capped retries.
+**Done when:** a worker resumed mid article skips extraction if claims exist and never calls the LLM again for a stored vote; statuses move `queued → extracting → verifying → synthesising → done | failed`.
+- [ ] Design it (spec): `/architect resumable pipeline worker`
+
+### 11. Article API
+`POST /articles` returns an ID at once; `GET /articles/{id}` returns status, claims with spans, and the report when done. Resubmitting the same text returns the stored result with no LLM calls. BRIEF §3 already defines the shapes.
+**Done when:** 5 articles submitted concurrently all finish and are queryable; a duplicate submit makes zero LLM calls.
+- [ ] Build it: `/develop article API`
+
+## Release 4: Hardened (M3)
+
+### 12. Rate limit & retry policy · needs a decision
+One shared policy for every LLM call: semaphore sized from the provider's RPM and TPM limits, exponential backoff with jitter, `Retry-After` respected, capped attempts, one retry on malformed output. Sized for the 1,200 call peak burst.
+**Done when:** a burst of 20 articles completes without exceeding the configured limit, and 429s, timeouts, and bad JSON each recover or fail cleanly as the brief's failure table says.
+- [ ] Design it (spec): `/architect rate limit & retry policy`
+
+### 13. Fault injection suite · needs a decision
+Repeatable chaos runs: random 429s, timeouts, `kill -9` of a worker mid article, and duplicate delivery. This is the proof that the harness is correct.
+**Done when:** under every injected fault, every article still finishes correctly, there are no duplicate votes, and already verified claims are not run again after a crash.
+- [ ] Design it (spec): `/architect fault injection suite`
+
+## Release 5: Demo UI (M7)
+
+### 14. Design system & UI foundation · needs a decision
+A small visual language for the demo: verdict colours (supported, refuted, unverifiable) that pass contrast checks, type, spacing, and the few base components the results page needs.
+**Done when:** `design.md` covers colour, type, spacing, and components, and base components handle focus and keyboard.
+- [ ] Design it (spec): `/architect design system & UI foundation`
+
+### 15. Live verdict stream · needs a decision
+`GET /articles/{id}/events` streams status changes and each claim verdict as it lands, so the UI updates live instead of polling.
+**Done when:** a client sees every status change and verdict in order, and a reconnecting client catches up without missing or duplicating events.
+- [ ] Design it (spec): `/architect live verdict stream`
+
+### 16. Fact check results page · needs a decision
+Paste an article, watch it get checked, and read the result: claim spans highlighted in the article by verdict colour, a claim list with votes and justifications, and the summary.
+**Done when:** you can submit an article, see verdicts arrive live, click a highlight to see its claim, and the page handles processing, failed, and `span=null` claims.
+- [ ] Design it (spec): `/architect fact check results page`
+
+## Deferred
+Out of scope for the current build pass, kept so the plan stays honest.
+- **Cross model voting (M4)**: votes from 2 to 3 providers, weighted vs unweighted, compared on accuracy, cost, and latency · needs a decision (needs a second provider key)
+- **Web search evidence (M5)**: v2 verification with search results per claim, and a policy for when search fails; compared with v1 on the same eval set · needs a decision
+- **Observability (M6)**: traces, tokens, cost per article, p50/p95 latency; one query explains what an article cost and why it was slow · needs a decision
+- **FEVER eval set**: verification accuracy at scale on an established dataset
+- **Weighted voting**: weights learned from the eval set
+- **Untrusted input guardrails**: prompt injection defence for article text · needs a decision
+- **Private articles**: stop sharing results across users for identical text · needs a decision
+
+## Legend
+
+**The decision box.** Every feature carries exactly one, the sub-task whose label ends with `(spec)`. Its wording varies (`Design it (spec)` normally, `Decide the stack (spec)` on Stack & architecture), so skills locate it by that `(spec)` suffix, never by an exact label. Every other box is an execution box and `/architect` never ticks one.
+
+**Feature lifecycle**: the scope updates as a feature moves; each row is what it shows and who sets it:
+
+| State | Set by | The feature shows |
+|---|---|---|
+| `planned` · needs a decision | `/scope` | one box: `Design it (spec): /architect <feature>` |
+| `in-progress` (designed) | **`/architect` at spec capture** | `Design it` ticked; spec linked; `Build it: /develop <feature>` + **2 to 5 milestones**; the tier's closing boxes (`Verify it` Alpha+, `Test it` Beta+, `Review it` + `Document it` GA); any surfaced follow up enrolled |
+| `in-progress` (building) | `/develop` | milestone sub boxes tick one by one; code pointer filled |
+| `in-progress` (verified) | `/check verify` | `Build it` + milestones ticked; `Verify it` ticked |
+| `done` | **you, when you decide it is** (any skill sets it when you say so); `/sync` reconciles | boxes you ran ticked, skipped ones marked skipped; the tier's last stage (`Prototype` → after `/develop`; `Alpha` → after `/check verify`; `Beta`/`GA` → after `/test`) is the suggested point to call it done; `/sync` captures conventions |
+
+- **Next step** = the first unticked box (always a command or a tracked milestone).
+- **needs a decision** = run `/architect` first; otherwise straight to `/develop` (or `/audit` for standards & tooling). The tag drops once the spec is captured.
+- **Atomic build tasks live in the spec's `## Build plan`, not here**: the scope carries only the milestone rollup.
+- **Status** `planned` → `in-progress` → `done`, plus `existing` (pre workflow) and `dropped` (de scoped, kept for history).
+- **Approach tag** beside a heading (e.g. `· Facade`) overrides the project default for that feature; no tag = inherits it.
+- **Workflow tier tag** beside a heading (e.g. `· GA`, `· Prototype`) sets that one feature's rigor above or below the project default; no tag inherits the default. It decides the feature's check boxes and each skill's next suggestion.
+- **Workflow** (header line) is the project default, what runs after `/develop`: **Prototype** = nothing (trust develop's own build time self check); **Alpha** = `/check verify`; **Beta** = `/check verify` then `/test`; **GA** = adds a fresh model `/check review` then `/document`. A feature built on an unratified decision (an `Assumed` spec) stays flagged, but that never blocks `done`.
+- **Pointer line** (`spec <n> · code in <path>`): the spec link added by `/architect`, the code path by `/develop`.

@@ -1,0 +1,55 @@
+import pytest
+from typer.testing import CliRunner
+
+from factcheck.cli import app, ping_targets, run_pings
+from factcheck.config import Settings
+from factcheck.llm.client import LLMRequestError
+from factcheck.llm.fake import FakeLLMClient, fake_result
+from factcheck.models import PingResult
+
+runner = CliRunner()
+
+
+def test_help_runs_without_a_key() -> None:
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    assert "ping" in result.output
+
+
+def test_ping_without_key_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env here
+    result = runner.invoke(app, ["ping"])
+    assert result.exit_code == 2
+    assert "OPENAI_API_KEY" in result.output
+
+
+def test_invalid_config_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FACTCHECK_VOTES_K", "2")
+    result = runner.invoke(app, ["ping"])
+    assert result.exit_code == 2
+
+
+def test_all_models_dedupes_and_uses_first_step_effort() -> None:
+    s = Settings(_env_file=None, extract={"model": "a", "effort": "low"}, verify={"model": "b"}, synth={"model": "a"})
+    targets = ping_targets(s, all_models=True)
+    assert [(steps, cfg.model, cfg.effort) for steps, cfg in targets] == [
+        (["extract", "synth"], "a", "low"),
+        (["verify"], "b", "none"),
+    ]
+    assert [steps for steps, _ in ping_targets(s, all_models=False)] == [["ping"]]
+
+
+async def test_run_pings_reports_each_model() -> None:
+    s = Settings(_env_file=None, extract={"model": "a"}, verify={"model": "b"}, synth={"model": "c"})
+
+    def respond(call):
+        if call.model == "b":
+            return LLMRequestError("model not found")
+        return fake_result(PingResult(answer="pong", ok=True), prompt_id=call.prompt_id, model=call.model)
+
+    fake = FakeLLMClient({"ping@v1": respond})
+    outcomes = await run_pings(fake, s, all_models=True)
+    assert [(o.config.model, o.result is not None) for o in outcomes] == [("a", True), ("b", False), ("c", True)]
+    assert all(c.prompt_id == "ping@v1" and c.schema is PingResult for c in fake.calls)
+    assert {c.model: c.max_output_tokens for c in fake.calls} == {"a": 8000, "b": 1000, "c": 1000}

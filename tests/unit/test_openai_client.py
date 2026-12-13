@@ -1,0 +1,185 @@
+"""The OpenAI adapter's request shape and result/error mapping, with the SDK call stubbed out."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import httpx2
+import openai
+import pytest
+
+from factcheck.llm.client import (
+    LLMBadOutput,
+    LLMIncomplete,
+    LLMRateLimited,
+    LLMRefused,
+    LLMRequestError,
+    LLMServerError,
+    LLMTimeout,
+    Message,
+)
+from factcheck.llm.openai_client import OpenAILLMClient
+from factcheck.models import PingResult
+
+MSG = [Message(role="user", content="ping")]
+REQ = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+
+
+class FakeResponse(SimpleNamespace):
+    def model_dump_json(self) -> str:
+        return json.dumps({"id": "resp_1", "status": self.status})
+
+
+def text_msg(text: str, phase: str | None = None) -> SimpleNamespace:
+    return SimpleNamespace(type="message", phase=phase, content=[SimpleNamespace(type="output_text", text=text)])
+
+
+def response(output: list[Any], status: str = "completed", reason: str | None = None) -> FakeResponse:
+    return FakeResponse(
+        status=status,
+        model="gpt-x-2026-11-01",
+        output=output,
+        incomplete_details=SimpleNamespace(reason=reason) if reason else None,
+        error=None,
+        usage=SimpleNamespace(input_tokens=12, output_tokens=7),
+    )
+
+
+class StubResponses:
+    def __init__(self, outcome: Any) -> None:
+        self.outcome = outcome
+        self.requests: list[dict[str, Any]] = []
+
+    async def parse(self, **kwargs: Any) -> Any:
+        self.requests.append(kwargs)
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+def adapter(outcome: Any) -> tuple[OpenAILLMClient, StubResponses]:
+    stub = StubResponses(outcome)
+    sdk = SimpleNamespace(responses=stub)
+    return OpenAILLMClient(sdk, asyncio.Semaphore(4)), stub  # type: ignore[arg-type]
+
+
+async def run(client: OpenAILLMClient, **overrides: Any):
+    kwargs = {
+        "prompt_id": "ping@v1",
+        "messages": MSG,
+        "schema": PingResult,
+        "model": "gpt-x",
+        "reasoning_effort": None,
+        "max_output_tokens": 100,
+    } | overrides
+    return await client.complete(**kwargs)
+
+
+async def test_success_maps_every_field() -> None:
+    client, stub = adapter(response([text_msg('{"answer":"pong","ok":true}')]))
+    result = await run(client)
+    assert result.parsed == PingResult(answer="pong", ok=True)
+    assert result.model == "gpt-x-2026-11-01"
+    assert result.prompt_id == "ping@v1"
+    assert (result.tokens_in, result.tokens_out) == (12, 7)
+    assert result.latency_ms >= 0
+    assert json.loads(result.raw_response)["id"] == "resp_1"
+
+
+async def test_request_shape_omits_unset_options() -> None:
+    client, stub = adapter(response([text_msg('{"answer":"pong","ok":true}')]))
+    await run(client)
+    (req,) = stub.requests
+    assert req["model"] == "gpt-x"
+    assert req["input"] == [{"role": "user", "content": "ping"}]
+    assert req["text_format"] is PingResult
+    assert req["parse_as"] is None
+    assert req["max_output_tokens"] == 100
+    assert not {"reasoning", "temperature", "extra_body"} & req.keys()
+
+
+async def test_request_shape_with_options() -> None:
+    client, stub = adapter(response([text_msg('{"answer":"pong","ok":true}')]))
+    await run(client, reasoning_effort="low", temperature=0.5, seed=3)
+    (req,) = stub.requests
+    assert req["reasoning"] == {"effort": "low"}
+    assert req["temperature"] == 0.5
+    assert req["extra_body"] == {"seed": 3}
+
+
+async def test_commentary_phase_is_ignored() -> None:
+    out = [text_msg("thinking out loud", phase="commentary"), text_msg('{"answer":"pong","ok":true}', "final_answer")]
+    client, _ = adapter(response(out))
+    assert (await run(client)).parsed.ok is True
+
+
+@pytest.mark.parametrize(
+    ("resp", "error"),
+    [
+        (response([text_msg('{"answer":"po')], status="incomplete", reason="max_output_tokens"), LLMIncomplete),
+        (response([], status="incomplete", reason="content_filter"), LLMRefused),
+        (response([SimpleNamespace(type="message", phase=None, content=[SimpleNamespace(type="refusal", refusal="no")])]), LLMRefused),
+        (response([text_msg("not json")]), LLMBadOutput),
+        (response([text_msg('{"answer":"pong"}')]), LLMBadOutput),
+        (response([]), LLMBadOutput),
+        (response([], status="failed"), LLMServerError),
+    ],
+)
+async def test_bad_responses_raise_the_right_error(resp: FakeResponse, error: type[Exception]) -> None:
+    client, _ = adapter(resp)
+    with pytest.raises(error) as exc:
+        await run(client)
+    assert exc.value.prompt_id == "ping@v1"
+    assert exc.value.raw_response is not None
+
+
+def status_error(cls: type[openai.APIStatusError], code: int, headers: dict[str, str] | None = None):
+    return cls("boom", response=httpx2.Response(code, request=REQ, headers=headers or {}), body=None)
+
+
+@pytest.mark.parametrize(
+    ("exc", "error"),
+    [
+        (status_error(openai.RateLimitError, 429, {"retry-after": "2"}), LLMRateLimited),
+        (openai.APITimeoutError(request=REQ), LLMTimeout),
+        (openai.APIConnectionError(request=REQ), LLMServerError),
+        (status_error(openai.InternalServerError, 503), LLMServerError),
+        (status_error(openai.NotFoundError, 404), LLMRequestError),
+        (status_error(openai.BadRequestError, 400), LLMRequestError),
+        (status_error(openai.AuthenticationError, 401), LLMRequestError),
+    ],
+)
+async def test_sdk_errors_are_mapped(exc: Exception, error: type[Exception]) -> None:
+    client, _ = adapter(exc)
+    with pytest.raises(error) as raised:
+        await run(client)
+    assert raised.value.__cause__ is exc
+    assert (raised.value.prompt_id, raised.value.model) == ("ping@v1", "gpt-x")
+
+
+@pytest.mark.parametrize(("headers", "expected"), [({"retry-after": "2"}, 2.0), ({"retry-after-ms": "1500"}, 1.5), ({}, None)])
+async def test_retry_after(headers: dict[str, str], expected: float | None) -> None:
+    client, _ = adapter(status_error(openai.RateLimitError, 429, headers))
+    with pytest.raises(LLMRateLimited) as exc:
+        await run(client)
+    assert exc.value.retry_after == expected
+
+
+async def test_semaphore_caps_concurrency() -> None:
+    in_flight = peak = 0
+
+    class SlowResponses:
+        async def parse(self, **kwargs: Any) -> Any:
+            nonlocal in_flight, peak
+            in_flight += 1
+            peak = max(peak, in_flight)
+            await asyncio.sleep(0.02)
+            in_flight -= 1
+            return response([text_msg('{"answer":"pong","ok":true}')])
+
+    client = OpenAILLMClient(SimpleNamespace(responses=SlowResponses()), asyncio.Semaphore(3))  # type: ignore[arg-type]
+    async with asyncio.TaskGroup() as tg:
+        for _ in range(9):
+            tg.create_task(run(client))
+    assert peak == 3
