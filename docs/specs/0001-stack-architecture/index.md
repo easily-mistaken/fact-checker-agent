@@ -1,7 +1,7 @@
 # 0001. Stack and architecture for the fact checking service
 
 **Date**: 2026-12-13
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 

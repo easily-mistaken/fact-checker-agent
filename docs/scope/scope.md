@@ -11,7 +11,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 
 | # | Feature | Phase | Status |
 |---|---------|-------|--------|
-| 1 | Stack & architecture | Foundation | in-progress |
+| 1 | Stack & architecture | Foundation | done |
 | 2 | Coding standards & tooling | Foundation | planned |
 | 3 | Claim extraction | Release 1 | planned |
 | 4 | Claim verification with voting | Release 1 | planned |
@@ -36,8 +36,8 @@ Python, FastAPI, Pydantic, Postgres and asyncio are already chosen. This spec se
 spec [0001](../specs/0001-stack-architecture/index.md) · code in [src/factcheck/](../../src/factcheck/)
 - [x] Decide the stack (spec): `/architect stack & architecture`
 - [x] Scaffold from the decision: `/develop stack & architecture`
-- [ ] Verify it: `/check verify stack & architecture`
-- [ ] Test it: `/test stack & architecture`
+- [x] Verify it: `/check verify stack & architecture`
+- [x] Test it: `/test stack & architecture` · skipped (the scaffold's own 65 tests cover the spec's checks; all green in /check verify)
 
 ### 2. Coding standards & tooling
 Capture conventions from the real scaffold, then install lint, format, type checking, and pre commit hooks so all later code follows them.
