@@ -1,11 +1,14 @@
 # Verify: Stack & architecture · spec 0001 · updated 2026-12-13
+
 _Steps derived from spec 0001 "Scaffold: done when" (D1 to D6, in the order listed there). `/check verify` runs these; `/test` locks the durable ones._
 
 ## UI / manual
-- [ ] Look at `uv run factcheck ping` output → one table row: model, effort, `pass`, a dated snapshot ID (not the alias), parsed `{"answer":"pong","ok":true}`, tokens in/out, latency in ms → D3
+
+- [ ] Look at `uv run factcheck ping` output → one table row: model, effort, `pass`, the snapshot the provider reports in `response.model` (as of 2026-12-13 OpenAI returns the bare alias for these models, not a dated ID), parsed `{"answer":"pong","ok":true}`, tokens in/out, latency in ms → D3
 - [ ] Look at the stderr log line for that call → `llm.call` event with `prompt_id`, `model`, `snapshot`, tokens, latency; JSON when piped, pretty on a terminal → D3
 
 ## Commands
+
 - [ ] `git ls-files uv.lock src/factcheck/prompts/lock.json` → both listed (committed) → D1
 - [ ] Fresh clone, no `OPENAI_API_KEY`: `uv sync --locked && uv run pytest` → all pass, 1 live test deselected → D2
 - [ ] With a real key in `.env`: `uv run factcheck ping` → exit 0, row shows `pass` → D3
@@ -18,6 +21,7 @@ _Steps derived from spec 0001 "Scaffold: done when" (D1 to D6, in the order list
 - [ ] Edit a character in `src/factcheck/prompts/ping/v1.j2`, then `uv run pytest tests/unit/test_prompts.py` → lock check fails; revert the edit → passes → prompt versioning
 
 ## Acceptance-criteria coverage
+
 - D1 (git repo, `uv.lock` and `prompts/lock.json` committed) · covered by the `git ls-files` step
 - D2 (`uv sync` from clean clone, offline `pytest` passes) · fresh clone step
 - D3 (`ping` renders `ping@v1`, typed call, prints parsed object and metadata) · `ping` command step, both manual steps
