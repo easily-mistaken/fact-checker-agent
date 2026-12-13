@@ -1,0 +1,67 @@
+# factcheck
+
+Extracts the atomic factual claims in an English article, verifies each with several LLM votes, and reports per claim verdicts with text spans plus a short summary. Design source: [docs/BRIEF.md](docs/BRIEF.md). Scope: [docs/scope/scope.md](docs/scope/scope.md).
+
+## Stack
+
+- **Language / Runtime**: Python 3.13, asyncio throughout (`AsyncOpenAI`, `TaskGroup`, `Semaphore`)
+- **Layout**: `src/` layout, one package `factcheck`: `llm/` (contract + OpenAI adapter + fake), `pipeline/`, `prompts/` (versioned Jinja), `models.py`, `config.py`, `cli.py`; `api/`, `worker/`, `db/` arrive in Release 3
+- **Key dependencies**: `openai` (Responses API, Structured Outputs), Pydantic + pydantic-settings, Jinja2, Typer + Rich, structlog; FastAPI + Postgres in Release 3 ([spec 0001](docs/specs/0001-stack-architecture/index.md))
+- **Package manager**: uv (`pyproject.toml` + `uv.lock`)
+- **Tooling** (chosen, installed by `/develop tooling`): Ruff (lint + format), Pyright strict, pre-commit (ruff check, ruff format, pyright on every commit), GitHub Actions CI on push (ruff, pyright, offline pytest via uv)
+
+## Build approach
+
+Skateboard: ship the smallest usable whole first (a CLI that fact checks one article), then grow it release by release, each one still working.
+
+## Commands
+
+```bash
+uv sync                           # install
+uv run factcheck --help           # CLI (ping, prompts lock)
+uv run factcheck ping --all-models # one typed call per step's model (needs OPENAI_API_KEY)
+uv run factcheck prompts lock     # freeze new prompt versions in prompts/lock.json
+uv run pytest                     # offline tests (live tests excluded by default)
+uv run pytest -m live             # live OpenAI tests (paid)
+uv run ruff check . && uv run ruff format .   # once installed
+uv run pyright                    # once installed
+```
+
+## Specs
+
+Stored in `docs/specs/`. Format: `docs/specs/NNNN-title/index.md`.
+
+## Rules
+
+- Architecture: Clean Architecture, lightweight: ports as typing.Protocol (LLMClient, Store), adapters at the edges, pure functions inside the core (e.g. majority vote, agreement, span location). No extra layers, use-case classes, or duplicate DTOs.
+- Dependency rule: `pipeline/` imports only `llm.client`, `prompts.registry`, `models`, `config`; never `openai`, `typer`, `fastapi`, `sqlalchemy` (enforced by `tests/unit/test_import_boundary.py`).
+- Every LLM call goes through `LLMClient.complete` with a Pydantic schema and a `prompt_id`. IDs and spans are computed in code, never by the LLM.
+- Prompts are `prompts/<name>/v<N>.j2`, ID `<name>@v<N>`. Never edit a locked version; add `v<N+1>` and run `prompts lock`.
+- Types: Pyright strict on `src/` and `tests/`; every function annotated, no implicit `Any`. Use 3.13 syntax (`type` aliases, PEP 695 generics). Keep the scaffold layout; new edges are sibling subpackages, not new layers.
+- Errors: typed exception hierarchy per boundary (like `LLMError` → `LLMRateLimited`, `LLMTimeout`, `LLMServerError`; `ConfigError`; `PromptError`). No bare `except`. Map errors to exit codes in `cli.py` only (0 ok, 1 run/LLM failure, 2 bad input/config), later to HTTP codes in `api/` only.
+- Config: all settings go through `config.Settings` (pydantic-settings, `FACTCHECK_` prefix, nested `__`), validated at startup before any LLM spend. No `os.environ` reads elsewhere.
+- Logging: structlog only; bind `article_id`, `claim_id`, `prompt_id`, `model` via `structlog.contextvars`.
+- Tests: pytest + pytest-asyncio, unit and integration, offline via `FakeLLMClient`; real API calls only in `tests/live/` marked `live`.
+- Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`).
+
+## Git
+
+- integration: on
+- branch prefix: feat/
+- commit: per-milestone
+
+## Agent skills
+
+- [pydantic](.agents/skills/pydantic/): `pydantic/skills`, models, validators, settings, serialization
+- [openai-docs](.agents/skills/openai-docs/): `openai/skills`, current OpenAI API docs, models, Responses API usage
+- [uv](.agents/skills/uv/): `astral-sh/agent-plugins`, dependencies, lockfile, running commands
+
+Release 3 follow-up (offer again then): fastapi/fastapi@fastapi, docker/skills@docker-compose-patterns, crystaldba/postgres-mcp
+Declined: fastapi/typer@typer, wispbit-ai/skills@sqlalchemy-alembic, wshobson/agents@fastapi-templates, wshobson/agents@python-testing-patterns, wshobson/agents@github-actions-templates, laurigates/claude-plugins@ruff-linting, mattpocock/skills@setup-pre-commit
+MCP servers: openai-docs (recommended, `claude mcp add --scope user --transport http openai-docs https://developers.openai.com/mcp`), Pyright LSP Claude Code plugin (recommended), crystaldba/postgres-mcp (recommended, Release 3)
+
+## Context files
+
+<!-- Nested AGENTS.md files are listed here as they are created -->
+
+_Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._
