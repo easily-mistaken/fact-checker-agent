@@ -87,3 +87,41 @@ async def test_build_llm_client_uses_llm_settings() -> None:
         assert client._semaphore._value == 3  # pyright: ignore[reportPrivateUsage]
     finally:
         await client.aclose()
+
+
+def test_extract_input_and_span_defaults_match_spec() -> None:
+    e = make().extract
+    assert (e.max_article_chars, e.max_claims_warn, e.fuzzy_min_score, e.fuzzy_min_quote_chars) == (
+        50_000,
+        50,
+        90.0,
+        20,
+    )
+
+
+@pytest.mark.parametrize(
+    "extract",
+    [
+        {"max_article_chars": 0},
+        {"max_claims_warn": 0},
+        {"fuzzy_min_quote_chars": 0},
+        {"fuzzy_min_score": 0},
+        {"fuzzy_min_score": 0.99},
+        {"fuzzy_min_score": 100.1},
+    ],
+)
+def test_invalid_extract_settings_fail_when_built(extract: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        make(extract=extract)
+
+
+@pytest.mark.parametrize("score", [1, 100])
+def test_fuzzy_min_score_bounds_are_inclusive(score: float) -> None:
+    assert make(extract={"fuzzy_min_score": score}).extract.fuzzy_min_score == score
+
+
+def test_extract_env_override_keeps_the_other_extract_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FACTCHECK_EXTRACT__FUZZY_MIN_SCORE", "85.5")
+    e = make().extract
+    assert e.fuzzy_min_score == 85.5
+    assert (e.model, e.max_article_chars, e.fuzzy_min_quote_chars) == ("gpt-6.2-sol", 50_000, 20)

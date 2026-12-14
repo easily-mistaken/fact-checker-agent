@@ -5,14 +5,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import structlog
 from structlog.testing import capture_logs
 
 from factcheck.config import Settings
-from factcheck.llm.client import LLMError, LLMIncomplete, LLMRateLimited
-from factcheck.llm.fake import FakeLLMClient, fake_result
+from factcheck.llm.client import LLMError, LLMIncomplete, LLMRateLimited, LLMResult
+from factcheck.llm.fake import FakeCall, FakeLLMClient, fake_result
 from factcheck.models import ClaimList, ExtractedClaim
 from factcheck.pipeline.extract import ArticleInputError, article_id_for, extract_claims, locate_all
 from factcheck.pipeline.spans import normalize_with_map
+from factcheck.prompts.registry import PromptError
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "articles"
 SAMPLE = (FIXTURES / "sample.md").read_text(encoding="utf-8")
@@ -220,3 +222,104 @@ async def test_curly_quotes_in_the_fixture_are_located_by_the_normalized_pass() 
     (c,) = result.claims
     assert c.span_match == "normalized"
     assert SAMPLE[c.span_start : c.span_end] == "she was \u201cthe only one whom fame has not corrupted.\u201d"
+
+
+async def test_claims_with_the_same_span_start_keep_model_order() -> None:
+    # covers: AC-1 (stable sort by span_start)
+    quote = "Marie Curie was born in Warsaw"
+    parsed = claims(("Second in article terms.", quote), ("First in article terms.", quote))
+    result = await extract_claims(SAMPLE, client=fake_for(parsed), settings=make())
+    assert [c.text for c in result.claims] == ["Second in article terms.", "First in article terms."]
+    assert result.claims[0].span_start == result.claims[1].span_start
+
+
+@pytest.mark.parametrize(("count", "flags"), [(3, []), (4, ["many_claims"])])
+async def test_many_claims_flag_needs_more_than_the_threshold(count: int, flags: list[str]) -> None:
+    # covers: AC-6 ("more than" max_claims_warn)
+    parsed = claims(*[(f"Fact number {i}.", f"quote {i}") for i in range(count)])
+    result = await extract_claims(SAMPLE, client=fake_for(parsed), settings=make(extract={"max_claims_warn": 3}))
+    assert len(result.claims) == count
+    assert result.flags == flags
+
+
+async def test_dedup_uses_normalized_casefolded_text_and_keeps_the_first() -> None:
+    # covers: AC-7 (normalizer output, then casefold: curly quotes, spacing, and ß vs SS all match)
+    parsed = claims(
+        ("The “Straße”  report was filed.", "quote a"),
+        ('THE "STRASSE" REPORT WAS FILED.', "quote b"),
+        ("the \u201cstrasse\u201d report was filed.", "quote c"),
+    )
+    result = await extract_claims(SAMPLE, client=fake_for(parsed), settings=make())
+    assert result.duplicates_dropped == 2
+    assert [c.quote for c in result.claims] == ["quote a"]
+
+
+async def test_dedup_looks_at_text_only_so_a_shared_quote_keeps_both_claims() -> None:
+    # covers: AC-7
+    quote = "Marie Curie was born in Warsaw in 1867"
+    parsed = claims(("Marie Curie was born in Warsaw.", quote), ("Marie Curie was born in 1867.", quote))
+    result = await extract_claims(SAMPLE, client=fake_for(parsed), settings=make())
+    assert (len(result.claims), result.duplicates_dropped) == (2, 0)
+
+
+async def test_no_drop_warnings_when_nothing_is_dropped() -> None:
+    # covers: AC-7 (a warning only when the count is not zero)
+    with capture_logs() as logs:
+        await extract_claims(SAMPLE, client=fake_for(SAMPLE_CLAIMS), settings=make())
+    assert not [e for e in logs if e["event"].endswith("_dropped")]
+
+
+async def test_missing_prompt_version_raises_prompt_error_before_any_call() -> None:
+    fake = fake_for(claims())
+    with pytest.raises(PromptError):
+        await extract_claims(SAMPLE, client=fake, settings=make(extract={"prompt": "v99"}))
+    assert fake.calls == []
+
+
+async def test_article_prompt_and_model_are_bound_during_the_call_and_cleared_after() -> None:
+    seen: dict[str, Any] = {}
+
+    def respond(call: FakeCall) -> LLMResult[Any]:
+        seen.update(structlog.contextvars.get_contextvars())
+        return fake_result(claims(), prompt_id=PROMPT)
+
+    settings = make(extract={"model": "m-bound"})
+    await extract_claims(SAMPLE, client=FakeLLMClient({PROMPT: respond}), settings=settings)
+    assert seen == {"article_id": article_id_for(SAMPLE), "prompt_id": PROMPT, "model": "m-bound"}
+    assert "article_id" not in structlog.contextvars.get_contextvars()
+
+
+async def test_article_text_never_reaches_the_logs() -> None:
+    secret = "Zanzibar-unique-sentinel-7741"
+    article = f"{SAMPLE}\nThe archive code was {secret}."
+    parsed = claims(("Not in the article.", "nowhere to be found in this text at all"))
+    with capture_logs() as logs:
+        await extract_claims(article, client=fake_for(parsed), settings=make())
+    assert logs
+    assert secret not in repr(logs)
+
+
+async def test_completed_log_counts_spans_per_method() -> None:
+    parsed = claims(
+        ("Curie was born in Warsaw.", "Marie Curie was born in Warsaw"),
+        ("Curie moved to Paris.", "she moved to paris in 1891"),
+        ("Unlocated.", "this passage is not anywhere in the article"),
+    )
+    with capture_logs() as logs:
+        await extract_claims(SAMPLE, client=fake_for(parsed), settings=make())
+    (done,) = [e for e in logs if e["event"] == "extract.completed"]
+    assert done["spans"] == {"exact": 1, "normalized": 1, "none": 1}
+    assert (done["claims"], done["tokens_in"], done["tokens_out"]) == (3, 321, 45)
+
+
+async def test_non_nfc_article_warns_once_and_still_finds_exact_quotes() -> None:
+    article = "Café Central opened in 1876. Trotsky played chess there."
+    parsed = claims(("Cafe Central opened in 1876.", "opened in 1876"), ("Trotsky played chess.", "trotsky played"))
+    with capture_logs() as logs:
+        result = await extract_claims(article, client=fake_for(parsed), settings=make())
+    assert [e["event"] for e in logs].count("extract.article_not_nfc") == 1
+    assert [c.span_match for c in result.claims] == ["exact", "none"]
+
+
+def test_article_input_error_is_not_a_value_error() -> None:
+    assert not issubclass(ArticleInputError, ValueError)

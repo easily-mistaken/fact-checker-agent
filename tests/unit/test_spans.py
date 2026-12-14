@@ -1,6 +1,7 @@
 """Span location (spec 0002, AC-3 and AC-4): pure functions, no LLM."""
 
 import pytest
+from rapidfuzz import fuzz
 
 from factcheck.pipeline.spans import NO_MATCH, SpanMatch, locate_span, normalize, normalize_with_map
 
@@ -133,3 +134,82 @@ def test_normalizer_folds_and_keeps_a_monotonic_map() -> None:
 def test_empty_or_invisible_quote_gives_none() -> None:
     assert find("Some text here.", "   ") == NO_MATCH
     assert find("Some text here.", "\u200b\u200b\u200b\u200b") == NO_MATCH
+
+
+def test_a_four_char_quote_is_not_short_and_matches_inside_a_word() -> None:
+    # covers: AC-3 (the word boundary rule is for quotes under 4 chars only)
+    article = "She lived in Athens for years."
+    m = find(article, "then")
+    assert (m.method, covered(article, m)) == ("exact", "then")
+
+
+def test_short_quote_word_boundary_also_applies_to_normalized_hits() -> None:
+    # covers: AC-3
+    article = "The theatre said “He” left."
+    m = find(article, "he")
+    assert m.method == "normalized"
+    assert covered(article, m) == "He"
+
+
+def test_short_quote_skips_non_boundary_hits_after_the_cursor_and_falls_back() -> None:
+    # covers: AC-3, AC-4
+    article = "he said. Then they went."
+    m = find(article, "he", cursor=5)
+    assert (m.method, m.start) == ("exact", 0)
+
+
+def test_cursor_past_the_end_of_the_article_falls_back_to_the_whole_article() -> None:
+    # covers: AC-4
+    article = "Alpha beta gamma."
+    exact = find(article, "beta", cursor=500)
+    normalized = find(article, "BETA gamma", cursor=500)
+    assert (exact.method, exact.start) == ("exact", 6)
+    assert (normalized.method, normalized.start) == ("normalized", 6)
+
+
+FUZZY_ARTICLE = "The committee approved the new budget on Tuesday morning."
+FUZZY_QUOTE = "committee approved the old budget"
+
+
+def test_fuzzy_runs_when_the_normalized_quote_is_exactly_the_minimum_length() -> None:
+    # covers: AC-3 (guard is `len(nq) >= fuzzy_min_quote_chars`)
+    min_chars = len(normalize(FUZZY_QUOTE))
+    assert find(FUZZY_ARTICLE, FUZZY_QUOTE, min_score=80, min_chars=min_chars).method == "fuzzy"
+    assert find(FUZZY_ARTICLE, FUZZY_QUOTE, min_score=80, min_chars=min_chars + 1) == NO_MATCH
+
+
+def test_fuzzy_length_guard_counts_the_normalized_quote_not_the_raw_one() -> None:
+    # covers: AC-3. Extra spaces make the raw quote long enough, but they collapse when normalized.
+    padded = FUZZY_QUOTE.replace(" ", "    ")
+    min_chars = len(normalize(FUZZY_QUOTE)) + 1
+    assert len(padded) >= min_chars
+    assert find(FUZZY_ARTICLE, padded, min_score=80, min_chars=min_chars) == NO_MATCH
+
+
+def test_fuzzy_accepts_a_score_exactly_at_the_threshold() -> None:
+    # covers: AC-3 (accepts at score `>= fuzzy_min_score`)
+    raw = fuzz.partial_ratio_alignment(normalize(FUZZY_QUOTE), normalize_with_map(FUZZY_ARTICLE).text)
+    assert raw is not None
+    at = find(FUZZY_ARTICLE, FUZZY_QUOTE, min_score=raw.score, min_chars=20)
+    above = find(FUZZY_ARTICLE, FUZZY_QUOTE, min_score=raw.score + 0.01, min_chars=20)
+    assert at.method == "fuzzy"
+    assert at.score == round(raw.score, 1)
+    assert above == NO_MATCH
+
+
+def test_normalizer_drops_invisible_chars_and_keeps_offsets_of_the_rest() -> None:
+    norm = normalize_with_map("a​b­c")
+    assert (norm.text, norm.index_map) == ("abc", (0, 2, 4))
+
+
+def test_normalizer_maps_each_ellipsis_char_and_a_space_run_to_one_source_offset() -> None:
+    assert normalize_with_map("a…b").index_map == (0, 1, 1, 1, 2)
+    norm = normalize_with_map("a \t\n b")
+    assert (norm.text, norm.index_map) == ("a b", (0, 1, 5))
+
+
+def test_normalizer_keeps_chars_whose_lowercase_is_longer_so_offsets_stay_aligned() -> None:
+    # "İ".lower() is two code points; folding it would shift every later offset.
+    norm = normalize_with_map("İstanbul")
+    assert norm.text == "İstanbul"
+    assert norm.index_map == tuple(range(8))

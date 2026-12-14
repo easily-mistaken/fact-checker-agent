@@ -185,3 +185,101 @@ def test_rate_limited_exits_1_without_the_hint(fakes: FakeFactory, tmp_path: Pat
     assert result.exit_code == 1
     assert "LLMRateLimited: slow down" in result.stderr
     assert "MAX_OUTPUT_TOKENS" not in result.stderr
+
+
+def test_normalized_span_label() -> None:
+    base: dict[str, Any] = {"id": "i", "article_id": "a" * 64, "idx": 0, "text": "t", "quote": "q"}
+    claim = Claim(**base, span_start=3, span_end=9, span_match="normalized", span_score=100.0)
+    assert cli.span_label(claim) == "normalized 3\u20139"
+
+
+def test_footer_reports_counts_drops_flags_and_provenance() -> None:
+    # covers: AC-12
+    base: dict[str, Any] = {"article_id": "a" * 64, "text": "t", "quote": "q"}
+    result = ExtractionResult(
+        article_id="a" * 64,
+        claims=[
+            Claim(**base, id="1", idx=0, span_start=0, span_end=2, span_match="fuzzy", span_score=91.0),
+            Claim(**base, id="2", idx=1),
+        ],
+        flags=["many_claims"],
+        duplicates_dropped=3,
+        invalid_dropped=2,
+        prompt_id=PROMPT,
+        model="snap-7",
+        tokens_in=111,
+        tokens_out=22,
+        latency_ms=333,
+        raw_response="{}",
+    )
+    footer = cli.extraction_footer(result)
+    assert "2 claims" in footer
+    assert "exact 0, normalized 0, fuzzy 1, none 1" in footer
+    assert "duplicates 3, invalid 2" in footer
+    assert "flags: many_claims" in footer
+    assert "model snap-7" in footer
+    assert f"prompt {PROMPT}" in footer
+    assert "tokens in/out 111/22" in footer
+    assert "latency 333 ms" in footer
+
+
+def test_long_quote_is_truncated_in_the_table(fakes: FakeFactory, tmp_path: Path) -> None:
+    # covers: AC-12
+    long_quote = "a passage that the model claims to quote but which runs far past sixty characters"
+    fakes.script(claim_list(("A claim.", long_quote)))
+    result = runner.invoke(cli.app, ["extract", write(tmp_path, ARTICLE.encode())])
+    assert result.exit_code == 0
+    assert "…" in result.stdout
+    assert "sixty characters" not in result.stdout
+
+
+def test_json_with_claims_prints_no_notice(fakes: FakeFactory, tmp_path: Path) -> None:
+    # covers: AC-12
+    fakes.script(claim_list(("Ada Lovelace was born in 1815.", "Ada Lovelace was born in 1815")))
+    result = runner.invoke(cli.app, ["extract", "--json", write(tmp_path, ARTICLE.encode())])
+    assert result.exit_code == 0
+    assert len(ExtractionResult.model_validate_json(result.stdout).claims) == 1
+    assert "No claims found" not in result.stderr
+
+
+def test_missing_prompt_version_exits_2_with_zero_calls(
+    fakes: FakeFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FACTCHECK_EXTRACT__PROMPT", "v99")
+    result = runner.invoke(cli.app, ["extract", write(tmp_path, ARTICLE.encode())])
+    assert result.exit_code == 2
+    assert "extract@v99" in result.stderr
+    assert fakes.calls() == 0
+
+
+def test_invalid_extract_config_exits_2_before_building_a_client(
+    fakes: FakeFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FACTCHECK_EXTRACT__FUZZY_MIN_SCORE", "0")
+    result = runner.invoke(cli.app, ["extract", write(tmp_path, ARTICLE.encode())])
+    assert result.exit_code == 2
+    assert "Invalid configuration" in result.stderr
+    assert fakes.built == []
+
+
+class ClosingFake(FakeLLMClient):
+    closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.parametrize("outcome", [ClaimList(claims=[]), LLMRateLimited("slow down")], ids=["ok", "llm-error"])
+def test_client_is_closed_on_success_and_on_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: ClaimList | LLMError
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    scripted = outcome if isinstance(outcome, LLMError) else fake_result(outcome, prompt_id=PROMPT)
+    fake = ClosingFake({PROMPT: [scripted]})
+
+    def build(settings: Settings) -> FakeLLMClient:
+        return fake
+
+    monkeypatch.setattr(cli, "build_llm_client", build)
+    runner.invoke(cli.app, ["extract", write(tmp_path, ARTICLE.encode())])
+    assert fake.closed
