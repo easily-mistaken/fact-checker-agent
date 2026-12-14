@@ -53,7 +53,9 @@ def test_lock_new_adds_only_unlocked_and_never_rewrites(reg: PromptRegistry) -> 
 def test_changed_locked_prompt_is_caught(reg: PromptRegistry) -> None:
     reg.lock_new()
     (reg.root / "greet" / "v1.j2").write_text("Hello {{ name }}!\n")
-    assert reg.check_lock() and "changed" in reg.check_lock()[0]
+    problems = reg.check_lock()
+    assert len(problems) == 1
+    assert "changed" in problems[0]
     with pytest.raises(PromptLockMismatch):
         reg.render("greet@v1", name="Ada")
     with pytest.raises(PromptLockMismatch):

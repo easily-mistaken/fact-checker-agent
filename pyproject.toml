@@ -25,9 +25,45 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
 ]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+src = ["src", "tests"]
+# Python files only: never rewrite code blocks in Markdown (docs, specs, vendored skills).
+include = ["*.py", "*.pyi", "**/pyproject.toml"]
+extend-exclude = [".agents", ".claude", "docs"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import sorting
+    "UP",       # modern Python syntax for 3.13
+    "B",        # likely bugs
+    "SIM",      # simpler code
+    "RUF",      # ruff specific
+    "ASYNC",    # asyncio pitfalls
+    "PT",       # pytest style
+    "BLE",      # no blind `except Exception`
+    "E722",     # no bare `except`
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["factcheck"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.13"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

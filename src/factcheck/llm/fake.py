@@ -10,13 +10,15 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import BaseModel
 
 from factcheck.config import Effort
 from factcheck.llm.client import LLMError, LLMResult, Message
 
-type Outcome = LLMResult | LLMError
+# `LLMResult[Any]`: one script holds results of different schemas, checked per call below.
+type Outcome = LLMResult[Any] | LLMError
 type Responder = Callable[[FakeCall], Outcome]
 type Delay = float | Callable[[FakeCall], float]
 

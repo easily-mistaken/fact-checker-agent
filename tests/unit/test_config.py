@@ -6,7 +6,8 @@ from factcheck.llm import build_llm_client
 
 
 def make(**kwargs: object) -> Settings:
-    return Settings(_env_file=None, **kwargs)
+    # `_env_file` is a real pydantic-settings init argument that Pyright's model signature does not know.
+    return Settings(_env_file=None, **kwargs)  # pyright: ignore[reportCallIssue]
 
 
 def test_defaults_match_spec() -> None:
@@ -77,11 +78,12 @@ def test_build_llm_client_needs_a_key() -> None:
         build_llm_client(make())
 
 
+# Reads the adapter's private fields on purpose: the settings have no other observable effect offline.
 async def test_build_llm_client_uses_llm_settings() -> None:
     client = build_llm_client(make(OPENAI_API_KEY="sk-test", llm={"max_in_flight": 3, "timeout_s": 5}))
     try:
-        assert client._client.timeout == 5
-        assert client._client.max_retries == 2
-        assert client._semaphore._value == 3
+        assert client._client.timeout == 5  # pyright: ignore[reportPrivateUsage]
+        assert client._client.max_retries == 2  # pyright: ignore[reportPrivateUsage]
+        assert client._semaphore._value == 3  # pyright: ignore[reportPrivateUsage]
     finally:
         await client.aclose()

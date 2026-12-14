@@ -12,7 +12,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | # | Feature | Phase | Status |
 |---|---------|-------|--------|
 | 1 | Stack & architecture | Foundation | done |
-| 2 | Coding standards & tooling | Foundation | planned |
+| 2 | Coding standards & tooling | Foundation | done |
 | 3 | Claim extraction | Release 1 | planned |
 | 4 | Claim verification with voting | Release 1 | planned |
 | 5 | Report synthesis & CLI run | Release 1 | planned |
@@ -42,7 +42,12 @@ spec [0001](../specs/0001-stack-architecture/index.md) · code in [src/factcheck
 ### 2. Coding standards & tooling
 Capture conventions from the real scaffold, then install lint, format, type checking, and pre commit hooks so all later code follows them.
 **Done when:** root `AGENTS.md` reflects the real stack, and lint, format, and type checks run clean.
+code in [pyproject.toml](../../pyproject.toml) · [.pre-commit-config.yaml](../../.pre-commit-config.yaml) · [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
 - [ ] Capture conventions + tooling choices: `/audit`
+- [x] Install the tooling: `/develop tooling`
+  - [x] Ruff and Pyright strict configured; scaffold fixed to pass both
+  - [x] pre-commit hooks (ruff check, ruff format, pyright)
+  - [x] GitHub Actions CI (ruff, pyright, offline pytest)
 
 ## Release 1: Fact check one article from the CLI (M0)
 

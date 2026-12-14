@@ -1,0 +1,24 @@
+# Runs on every commit. Install once with: uv run pre-commit install
+# Local hooks call the tools through uv, so their versions come from uv.lock (same as CI).
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --frozen ruff check --fix --exit-non-zero-on-fix
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: pyright
+        name: pyright (strict)
+        # Whole project, not just staged files: a change can break types elsewhere.
+        entry: uv run --frozen pyright
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false

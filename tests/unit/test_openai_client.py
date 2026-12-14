@@ -9,12 +9,15 @@ import httpx2
 import openai
 import pytest
 
+from factcheck.config import Effort
 from factcheck.llm.client import (
     LLMBadOutput,
+    LLMError,
     LLMIncomplete,
     LLMRateLimited,
     LLMRefused,
     LLMRequestError,
+    LLMResult,
     LLMServerError,
     LLMTimeout,
     Message,
@@ -64,20 +67,27 @@ def adapter(outcome: Any) -> tuple[OpenAILLMClient, StubResponses]:
     return OpenAILLMClient(sdk, asyncio.Semaphore(4)), stub  # type: ignore[arg-type]
 
 
-async def run(client: OpenAILLMClient, **overrides: Any):
-    kwargs = {
-        "prompt_id": "ping@v1",
-        "messages": MSG,
-        "schema": PingResult,
-        "model": "gpt-x",
-        "reasoning_effort": None,
-        "max_output_tokens": 100,
-    } | overrides
-    return await client.complete(**kwargs)
+async def run(
+    client: OpenAILLMClient,
+    *,
+    reasoning_effort: Effort | None = None,
+    temperature: float | None = None,
+    seed: int | None = None,
+) -> LLMResult[PingResult]:
+    return await client.complete(
+        prompt_id="ping@v1",
+        messages=MSG,
+        schema=PingResult,
+        model="gpt-x",
+        reasoning_effort=reasoning_effort,
+        max_output_tokens=100,
+        temperature=temperature,
+        seed=seed,
+    )
 
 
 async def test_success_maps_every_field() -> None:
-    client, stub = adapter(response([text_msg('{"answer":"pong","ok":true}')]))
+    client, _ = adapter(response([text_msg('{"answer":"pong","ok":true}')]))
     result = await run(client)
     assert result.parsed == PingResult(answer="pong", ok=True)
     assert result.model == "gpt-x-2026-11-01"
@@ -119,14 +129,19 @@ async def test_commentary_phase_is_ignored() -> None:
     [
         (response([text_msg('{"answer":"po')], status="incomplete", reason="max_output_tokens"), LLMIncomplete),
         (response([], status="incomplete", reason="content_filter"), LLMRefused),
-        (response([SimpleNamespace(type="message", phase=None, content=[SimpleNamespace(type="refusal", refusal="no")])]), LLMRefused),
+        (
+            response(
+                [SimpleNamespace(type="message", phase=None, content=[SimpleNamespace(type="refusal", refusal="no")])]
+            ),
+            LLMRefused,
+        ),
         (response([text_msg("not json")]), LLMBadOutput),
         (response([text_msg('{"answer":"pong"}')]), LLMBadOutput),
         (response([]), LLMBadOutput),
         (response([], status="failed"), LLMServerError),
     ],
 )
-async def test_bad_responses_raise_the_right_error(resp: FakeResponse, error: type[Exception]) -> None:
+async def test_bad_responses_raise_the_right_error(resp: FakeResponse, error: type[LLMError]) -> None:
     client, _ = adapter(resp)
     with pytest.raises(error) as exc:
         await run(client)
@@ -150,7 +165,7 @@ def status_error(cls: type[openai.APIStatusError], code: int, headers: dict[str,
         (status_error(openai.AuthenticationError, 401), LLMRequestError),
     ],
 )
-async def test_sdk_errors_are_mapped(exc: Exception, error: type[Exception]) -> None:
+async def test_sdk_errors_are_mapped(exc: Exception, error: type[LLMError]) -> None:
     client, _ = adapter(exc)
     with pytest.raises(error) as raised:
         await run(client)
@@ -158,7 +173,9 @@ async def test_sdk_errors_are_mapped(exc: Exception, error: type[Exception]) -> 
     assert (raised.value.prompt_id, raised.value.model) == ("ping@v1", "gpt-x")
 
 
-@pytest.mark.parametrize(("headers", "expected"), [({"retry-after": "2"}, 2.0), ({"retry-after-ms": "1500"}, 1.5), ({}, None)])
+@pytest.mark.parametrize(
+    ("headers", "expected"), [({"retry-after": "2"}, 2.0), ({"retry-after-ms": "1500"}, 1.5), ({}, None)]
+)
 async def test_retry_after(headers: dict[str, str], expected: float | None) -> None:
     client, _ = adapter(status_error(openai.RateLimitError, 429, headers))
     with pytest.raises(LLMRateLimited) as exc:
