@@ -12,7 +12,14 @@ import structlog
 from factcheck.config import Settings
 from factcheck.llm.client import LLMClient, LLMError, LLMResult
 from factcheck.models import Claim, ClaimList, ExtractionFlag, ExtractionResult
-from factcheck.pipeline.spans import SpanMatch, locate_span
+from factcheck.pipeline.spans import (
+    NormalizedText,
+    SpanMatch,
+    locate_span,
+    nfc_changes_length,
+    normalize,
+    normalize_with_map,
+)
 from factcheck.prompts.registry import render
 
 log = structlog.get_logger(__name__)
@@ -59,12 +66,42 @@ def strip_and_drop_invalid(parsed: ClaimList) -> tuple[list[_Item], int]:
     return kept, len(parsed.claims) - len(kept)
 
 
-def locate_all(article: str, items: list[_Item]) -> list[SpanMatch]:
+def dedup_key(text: str) -> str:
+    return normalize(text).casefold()
+
+
+def drop_duplicates(items: list[_Item]) -> tuple[list[_Item], int]:
+    """Keep the first item per dedup key (normalized, casefolded `text`). Returns kept items and the drop count."""
+    seen: set[str] = set()
+    kept: list[_Item] = []
+    for item in items:
+        key = dedup_key(item[0])
+        if key not in seen:
+            seen.add(key)
+            kept.append(item)
+    return kept, len(items) - len(kept)
+
+
+def locate_all(
+    article: str,
+    norm: NormalizedText,
+    items: list[_Item],
+    *,
+    fuzzy_min_score: float,
+    fuzzy_min_quote_chars: int,
+) -> list[SpanMatch]:
     """Locate spans in model order. Only exact and normalized hits move the cursor, and never backward."""
     cursor = 0
     matches: list[SpanMatch] = []
     for _, quote in items:
-        match = locate_span(article, quote, cursor=cursor)
+        match = locate_span(
+            article,
+            norm,
+            quote,
+            cursor=cursor,
+            fuzzy_min_score=fuzzy_min_score,
+            fuzzy_min_quote_chars=fuzzy_min_quote_chars,
+        )
         if match.start is not None and match.method in ("exact", "normalized"):
             cursor = max(cursor, match.start)
         matches.append(match)
@@ -124,18 +161,35 @@ async def extract_claims(article_text: str, *, client: LLMClient, settings: Sett
         if invalid_dropped:
             log.warning("extract.invalid_dropped", count=invalid_dropped)
 
-        matches = locate_all(article_text, items)
+        items, duplicates_dropped = drop_duplicates(items)
+        if duplicates_dropped:
+            log.warning("extract.duplicates_dropped", count=duplicates_dropped)
+
+        if nfc_changes_length(article_text):
+            log.warning("extract.article_not_nfc")
+        norm = normalize_with_map(article_text)
+        matches = locate_all(
+            article_text,
+            norm,
+            items,
+            fuzzy_min_score=cfg.fuzzy_min_score,
+            fuzzy_min_quote_chars=cfg.fuzzy_min_quote_chars,
+        )
         claims = build_claims(article_id, items, matches)
 
         flags: list[ExtractionFlag] = []
         if not claims:
             flags.append("no_claims")
             log.warning("extract.no_claims")
+        if len(claims) > cfg.max_claims_warn:
+            flags.append("many_claims")
+            log.warning("extract.many_claims", claims=len(claims), threshold=cfg.max_claims_warn)
 
         log.info(
             "extract.completed",
             claims=len(claims),
             spans=dict(Counter(c.span_match for c in claims)),
+            duplicates_dropped=duplicates_dropped,
             invalid_dropped=invalid_dropped,
             tokens_in=result.tokens_in,
             tokens_out=result.tokens_out,
@@ -145,6 +199,7 @@ async def extract_claims(article_text: str, *, client: LLMClient, settings: Sett
             article_id=article_id,
             claims=claims,
             flags=flags,
+            duplicates_dropped=duplicates_dropped,
             invalid_dropped=invalid_dropped,
             prompt_id=result.prompt_id,
             model=result.model,
