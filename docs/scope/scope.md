@@ -43,7 +43,7 @@ spec [0001](../specs/0001-stack-architecture/index.md) · code in [src/factcheck
 Capture conventions from the real scaffold, then install lint, format, type checking, and pre commit hooks so all later code follows them.
 **Done when:** root `AGENTS.md` reflects the real stack, and lint, format, and type checks run clean.
 code in [pyproject.toml](../../pyproject.toml) · [.pre-commit-config.yaml](../../.pre-commit-config.yaml) · [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
-- [ ] Capture conventions + tooling choices: `/audit`
+- [x] Capture conventions + tooling choices: `/audit`
 - [x] Install the tooling: `/develop tooling`
   - [x] Ruff and Pyright strict configured; scaffold fixed to pass both
   - [x] pre-commit hooks (ruff check, ruff format, pyright)

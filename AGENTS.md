@@ -8,7 +8,7 @@ Extracts the atomic factual claims in an English article, verifies each with sev
 - **Layout**: `src/` layout, one package `factcheck`: `llm/` (contract + OpenAI adapter + fake), `pipeline/`, `prompts/` (versioned Jinja), `models.py`, `config.py`, `cli.py`; `api/`, `worker/`, `db/` arrive in Release 3
 - **Key dependencies**: `openai` (Responses API, Structured Outputs), Pydantic + pydantic-settings, Jinja2, Typer + Rich, structlog; FastAPI + Postgres in Release 3 ([spec 0001](docs/specs/0001-stack-architecture/index.md))
 - **Package manager**: uv (`pyproject.toml` + `uv.lock`)
-- **Tooling** (chosen, installed by `/develop tooling`): Ruff (lint + format), Pyright strict, pre-commit (ruff check, ruff format, pyright on every commit), GitHub Actions CI on push (ruff, pyright, offline pytest via uv)
+- **Tooling** (config in `pyproject.toml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`): Ruff (lint + format), Pyright strict, pre-commit (ruff check, ruff format, pyright on every commit), GitHub Actions CI on push (ruff, pyright, offline pytest via uv)
 
 ## Build approach
 
@@ -23,8 +23,9 @@ uv run factcheck ping --all-models # one typed call per step's model (needs OPEN
 uv run factcheck prompts lock     # freeze new prompt versions in prompts/lock.json
 uv run pytest                     # offline tests (live tests excluded by default)
 uv run pytest -m live             # live OpenAI tests (paid)
-uv run ruff check . && uv run ruff format .   # once installed
-uv run pyright                    # once installed
+uv run ruff check . && uv run ruff format .   # lint + format
+uv run pyright                    # strict typecheck
+uv run pre-commit install         # once per clone: hooks run ruff + pyright on commit
 ```
 
 ## Specs
@@ -40,6 +41,7 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title/index.md`.
 - Types: Pyright strict on `src/` and `tests/`; every function annotated, no implicit `Any`. Use 3.13 syntax (`type` aliases, PEP 695 generics). Keep the scaffold layout; new edges are sibling subpackages, not new layers.
 - Errors: typed exception hierarchy per boundary (like `LLMError` → `LLMRateLimited`, `LLMTimeout`, `LLMServerError`; `ConfigError`; `PromptError`). No bare `except`. Map errors to exit codes in `cli.py` only (0 ok, 1 run/LLM failure, 2 bad input/config), later to HTTP codes in `api/` only.
 - Config: all settings go through `config.Settings` (pydantic-settings, `FACTCHECK_` prefix, nested `__`), validated at startup before any LLM spend. No `os.environ` reads elsewhere.
+- Suppressions: `# pyright: ignore[<rule>]` / `# noqa: <rule>` only with the rule named and a comment saying why; never a bare ignore.
 - Logging: structlog only; bind `article_id`, `claim_id`, `prompt_id`, `model` via `structlog.contextvars`.
 - Tests: pytest + pytest-asyncio, unit and integration, offline via `FakeLLMClient`; real API calls only in `tests/live/` marked `live`.
 - Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`).
