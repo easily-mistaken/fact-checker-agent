@@ -144,7 +144,7 @@ EN_DASH = "\u2013"
 
 
 def truncate(text: str, width: int = QUOTE_WIDTH) -> str:
-    return text if len(text) <= width else text[: width - 1] + "…"
+    return text if len(text) <= width else text[: width - 1] + "\u2026"
 
 
 def span_label(claim: Claim) -> str:
