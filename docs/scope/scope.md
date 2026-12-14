@@ -12,7 +12,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | # | Feature | Phase | Status |
 |---|---------|-------|--------|
 | 1 | Stack & architecture | Foundation | done |
-| 2 | Coding standards & tooling | Foundation | in-progress |
+| 2 | Coding standards & tooling | Foundation | done |
 | 3 | Claim extraction | Release 1 | planned |
 | 4 | Claim verification with voting | Release 1 | planned |
 | 5 | Report synthesis & CLI run | Release 1 | planned |
