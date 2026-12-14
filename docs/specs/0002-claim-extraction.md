@@ -1,7 +1,7 @@
 # 0002. Claim extraction with code located spans
 
 **Date**: 2026-12-14
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 

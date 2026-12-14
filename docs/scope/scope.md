@@ -13,7 +13,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 |---|---------|-------|--------|
 | 1 | Stack & architecture | Foundation | done |
 | 2 | Coding standards & tooling | Foundation | done |
-| 3 | Claim extraction | Release 1 | in-progress |
+| 3 | Claim extraction | Release 1 | done |
 | 4 | Claim verification with voting | Release 1 | planned |
 | 5 | Report synthesis & CLI run | Release 1 | planned |
 | 6 | Eval datasets | Release 2 | planned |
@@ -51,7 +51,7 @@ code in [pyproject.toml](../../pyproject.toml) · [.pre-commit-config.yaml](../.
 
 ## Release 1: Fact check one article from the CLI (M0)
 
-### 3. Claim extraction · in-progress
+### 3. Claim extraction · done
 The most important prompt (`extract@v1`): turn an article into atomic, self contained, opinion free claims, each with an exact `quote`. IDs and spans are computed in code, never by the LLM.
 **Done when:** a sample article yields typed claims with pronouns resolved; each quote maps to a span (exact match, then fuzzy, else `null`); zero claims is logged and flagged, not retried blindly.
 spec [0002](../specs/0002-claim-extraction.md) · code in [src/factcheck/pipeline/](../../src/factcheck/pipeline/)
