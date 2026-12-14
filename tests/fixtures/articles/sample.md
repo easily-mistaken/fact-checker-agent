@@ -1,0 +1,3 @@
+Marie Curie was born in Warsaw in 1867. She moved to Paris in 1891 to study at the Sorbonne. There she met Pierre Curie, and the couple married in 1895. Her research on radioactivity earned her the Nobel Prize in Physics in 1903, which she shared with Pierre Curie and Henri Becquerel. In 1911 she won a second Nobel Prize, this time in Chemistry. She remains the only person to win Nobel Prizes in two different sciences.
+
+Albert Einstein wrote that she was “the only one whom fame has not corrupted.” Curie is easily the most inspiring scientist who ever lived. Her laboratory notebooks are still radioactive and are kept in lead boxes at the Bibliothèque nationale de France. Interest in her work will surely keep growing over the next decade.

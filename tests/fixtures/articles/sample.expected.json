@@ -1,0 +1,10 @@
+{
+  "min_claims": 8,
+  "max_claims": 20,
+  "excluded_sentences": [
+    "Curie is easily the most inspiring scientist who ever lived.",
+    "Interest in her work will surely keep growing over the next decade."
+  ],
+  "chain_entity": "Marie Curie",
+  "repeated_name": "Pierre Curie"
+}

@@ -27,6 +27,15 @@ def test_package_ping_prompt_is_locked_and_renders() -> None:
     assert "pong" in messages[0].content
 
 
+def test_extract_prompt_is_locked_and_renders_the_article_in_tags() -> None:
+    assert "extract@v1" in registry.load_lock()
+    (message,) = render("extract@v1", article_text="Ada was born in 1815.")
+    assert message.role == "user"
+    assert "<article>\nAda was born in 1815.\n</article>" in message.content
+    assert "<example>" in message.content
+    assert "character for character" in message.content
+
+
 @pytest.fixture
 def reg(tmp_path: Path) -> PromptRegistry:
     (tmp_path / "greet").mkdir()

@@ -4,18 +4,23 @@ Exit codes: 0 success, 1 run or LLM failure, 2 bad input or config.
 """
 
 import asyncio
+import sys
+from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 
 import typer
 from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
 from factcheck.llm import build_llm_client
-from factcheck.llm.client import LLMClient, LLMError, LLMResult
+from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMResult
 from factcheck.logging import configure_logging
-from factcheck.models import PingResult
+from factcheck.models import Claim, ExtractionResult, PingResult
+from factcheck.pipeline.extract import ArticleInputError, extract_claims
 from factcheck.prompts.registry import PromptError, registry
 
 app = typer.Typer(no_args_is_help=True, help="Fact check articles with LLM voting.")
@@ -126,6 +131,94 @@ def ping(
     out.print(table)
     if any(o.result is None for o in outcomes):
         raise typer.Exit(1)
+
+
+def read_article(source: str) -> str:
+    """Read UTF-8 text from a file path, or from stdin for `-`. A leading BOM is removed."""
+    data = sys.stdin.buffer.read() if source == "-" else Path(source).read_bytes()
+    return data.decode("utf-8-sig")
+
+
+QUOTE_WIDTH = 60
+EN_DASH = "\u2013"
+
+
+def truncate(text: str, width: int = QUOTE_WIDTH) -> str:
+    return text if len(text) <= width else text[: width - 1] + "\u2026"
+
+
+def span_label(claim: Claim) -> str:
+    """`exact 12<en dash>45`, `normalized ...`, `fuzzy 92.5 12<en dash>45`, or `none`."""
+    if claim.span_match == "none":
+        return "none"
+    where = f"{claim.span_start}{EN_DASH}{claim.span_end}"
+    if claim.span_match == "fuzzy":
+        return f"fuzzy {claim.span_score:.1f} {where}"
+    return f"{claim.span_match} {where}"
+
+
+def extraction_footer(result: ExtractionResult) -> str:
+    per_method = Counter(c.span_match for c in result.claims)
+    spans = ", ".join(f"{m} {per_method[m]}" for m in ("exact", "normalized", "fuzzy", "none"))
+    return "\n".join(
+        [
+            f"{len(result.claims)} claims · spans: {spans}",
+            f"dropped: duplicates {result.duplicates_dropped}, invalid {result.invalid_dropped}"
+            f" · flags: {', '.join(result.flags) or 'none'}",
+            f"model {result.model} · prompt {result.prompt_id}"
+            f" · tokens in/out {result.tokens_in}/{result.tokens_out} · latency {result.latency_ms} ms",
+        ]
+    )
+
+
+def extraction_table(result: ExtractionResult) -> Table:
+    table = Table(title=f"claims ({result.prompt_id})")
+    for column in ("#", "claim", "quote", "span"):
+        table.add_column(column, overflow="fold")
+    for c in result.claims:
+        # Text cells: markup in claim text (e.g. `[x]`) is printed literally, never interpreted.
+        table.add_row(Text(str(c.idx)), Text(c.text), Text(truncate(c.quote)), Text(span_label(c)))
+    return table
+
+
+@app.command()
+def extract(
+    source: str = typer.Argument(..., metavar="PATH|-", help="Article file, or - to read stdin."),
+    json_out: bool = typer.Option(False, "--json", help="Print only the ExtractionResult JSON on stdout."),
+) -> None:
+    """Extract the article's factual claims with one LLM call and show their spans."""
+    settings = _settings()
+    try:
+        text = read_article(source)
+    except (OSError, UnicodeDecodeError) as exc:
+        err.print(Text(f"Cannot read the article from {source}: {exc}"), style="red")
+        raise typer.Exit(2) from exc
+
+    async def go() -> ExtractionResult:
+        client = build_llm_client(settings)
+        try:
+            return await extract_claims(text, client=client, settings=settings)
+        finally:
+            await client.aclose()
+
+    try:
+        result = asyncio.run(go())
+    except (ArticleInputError, ConfigError, PromptError) as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    except LLMError as exc:
+        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
+        if isinstance(exc, LLMIncomplete):
+            err.print(Text("The output hit its token cap. Try raising FACTCHECK_EXTRACT__MAX_OUTPUT_TOKENS."))
+        raise typer.Exit(1) from exc
+
+    if "no_claims" in result.flags:
+        err.print(Text("No claims found: the model returned none, or every item was dropped."), style="yellow")
+    if json_out:
+        typer.echo(result.model_dump_json(indent=2))
+        return
+    out.print(extraction_table(result))
+    out.print(Text(extraction_footer(result)))
 
 
 @prompts_app.command("lock")

@@ -104,3 +104,9 @@ async def test_per_call_delay_lets_timeouts_be_tested() -> None:
         async with asyncio.timeout(0.05):
             await call(fake, model="slow")
     assert fake.in_flight == 0
+
+
+async def test_aclose_is_a_no_op_that_keeps_the_fake_usable() -> None:
+    fake = FakeLLMClient({"ping@v1": [fake_result(PONG, prompt_id="ping@v1")]})
+    await fake.aclose()
+    assert (await call(fake)).parsed == PONG
