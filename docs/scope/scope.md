@@ -54,13 +54,13 @@ code in [pyproject.toml](../../pyproject.toml) · [.pre-commit-config.yaml](../.
 ### 3. Claim extraction · in-progress
 The most important prompt (`extract@v1`): turn an article into atomic, self contained, opinion free claims, each with an exact `quote`. IDs and spans are computed in code, never by the LLM.
 **Done when:** a sample article yields typed claims with pronouns resolved; each quote maps to a span (exact match, then fuzzy, else `null`); zero claims is logged and flagged, not retried blindly.
-spec [0002](../specs/0002-claim-extraction.md)
+spec [0002](../specs/0002-claim-extraction.md) · code in [src/factcheck/pipeline/](../../src/factcheck/pipeline/)
 - [x] Design it (spec): `/architect claim extraction`
-- [ ] Build it: `/develop claim extraction`
-  - [ ] Models, settings, and the draft `extract@v1` prompt (AC-1, AC-3, AC-8, AC-13)
-  - [ ] Thin `extract_claims()` plus the `factcheck extract` command, end to end with exact spans (AC-1, AC-5, AC-8 to AC-12)
-  - [ ] Span cascade (normalized, fuzzy, cursor) and the dedup, invalid, and flag rules (AC-3, AC-4, AC-6, AC-7)
-  - [ ] Offline tests, then a live check and prompt lock (AC-2 to AC-13)
+- [x] Build it: `/develop claim extraction`
+  - [x] Models, settings, and the draft `extract@v1` prompt (AC-1, AC-3, AC-8, AC-13)
+  - [x] Thin `extract_claims()` plus the `factcheck extract` command, end to end with exact spans (AC-1, AC-5, AC-8 to AC-12)
+  - [x] Span cascade (normalized, fuzzy, cursor) and the dedup, invalid, and flag rules (AC-3, AC-4, AC-6, AC-7)
+  - [x] Offline tests, then a live check and prompt lock (AC-2 to AC-13)
 - [ ] Verify it: `/check verify claim extraction`
 - [ ] Test it: `/test claim extraction`
 
