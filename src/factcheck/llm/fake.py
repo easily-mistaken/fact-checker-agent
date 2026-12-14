@@ -98,6 +98,9 @@ class FakeLLMClient:
             )
         return outcome
 
+    async def aclose(self) -> None:
+        """No op, so the fake can stand in for `build_llm_client` in CLI tests."""
+
     def _next(self, call: FakeCall) -> Outcome:
         entry = self._script.get(call.prompt_id)
         if entry is None:
