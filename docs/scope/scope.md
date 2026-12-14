@@ -61,7 +61,7 @@ spec [0002](../specs/0002-claim-extraction.md) · code in [src/factcheck/pipelin
   - [x] Thin `extract_claims()` plus the `factcheck extract` command, end to end with exact spans (AC-1, AC-5, AC-8 to AC-12)
   - [x] Span cascade (normalized, fuzzy, cursor) and the dedup, invalid, and flag rules (AC-3, AC-4, AC-6, AC-7)
   - [x] Offline tests, then a live check and prompt lock (AC-2 to AC-13)
-- [ ] Verify it: `/check verify claim extraction`
+- [x] Verify it: `/check verify claim extraction`
 - [ ] Test it: `/test claim extraction`
 
 ### 4. Claim verification with voting · needs a decision
