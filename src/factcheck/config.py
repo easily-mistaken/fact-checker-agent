@@ -37,6 +37,14 @@ class ExtractStep(StepConfig):
     model: str = "gpt-6.2-sol"
     effort: Effort | None = "low"
     max_output_tokens: PositiveInt = 8000
+    max_article_chars: PositiveInt = 50_000
+    """Longer input is refused before any LLM call (chunking is a later decision)."""
+    max_claims_warn: PositiveInt = 50
+    """More claims than this adds the `many_claims` flag; every claim is kept."""
+    fuzzy_min_score: float = Field(default=90.0, ge=1, le=100)
+    """rapidfuzz score a fuzzy span needs to be accepted (0 would accept anything)."""
+    fuzzy_min_quote_chars: PositiveInt = 20
+    """Shortest normalized quote eligible for fuzzy matching."""
 
 
 class VerifyStep(StepConfig):
