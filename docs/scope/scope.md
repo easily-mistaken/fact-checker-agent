@@ -62,7 +62,7 @@ spec [0002](../specs/0002-claim-extraction.md) · code in [src/factcheck/pipelin
   - [x] Span cascade (normalized, fuzzy, cursor) and the dedup, invalid, and flag rules (AC-3, AC-4, AC-6, AC-7)
   - [x] Offline tests, then a live check and prompt lock (AC-2 to AC-13)
 - [x] Verify it: `/check verify claim extraction`
-- [ ] Test it: `/test claim extraction`
+- [x] Test it: `/test claim extraction`
 
 ### 4. Claim verification with voting · needs a decision
 Verify each claim with k=3 independent votes (`verify@v1`), in parallel under a semaphore. The majority sets the verdict, and vote agreement sets the confidence.
