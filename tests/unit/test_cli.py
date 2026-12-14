@@ -1,13 +1,21 @@
+from pathlib import Path
+from typing import Any
+
 import pytest
 from typer.testing import CliRunner
 
 from factcheck.cli import app, ping_targets, run_pings
 from factcheck.config import Settings
-from factcheck.llm.client import LLMRequestError
-from factcheck.llm.fake import FakeLLMClient, fake_result
+from factcheck.llm.client import LLMError, LLMRequestError, LLMResult
+from factcheck.llm.fake import FakeCall, FakeLLMClient, fake_result
 from factcheck.models import PingResult
 
 runner = CliRunner()
+
+
+def make(**kwargs: Any) -> Settings:
+    # `_env_file` is a real pydantic-settings init argument that Pyright's model signature does not know.
+    return Settings(_env_file=None, **kwargs)  # pyright: ignore[reportCallIssue]
 
 
 def test_help_runs_without_a_key() -> None:
@@ -16,14 +24,14 @@ def test_help_runs_without_a_key() -> None:
     assert "ping" in result.output
 
 
-def test_ping_without_key_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_ping_without_key_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)  # no .env here
     result = runner.invoke(app, ["ping"])
     assert result.exit_code == 2
     assert "OPENAI_API_KEY" in result.output
 
 
-def test_invalid_config_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_invalid_config_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FACTCHECK_VOTES_K", "2")
     result = runner.invoke(app, ["ping"])
@@ -31,7 +39,7 @@ def test_invalid_config_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path) -> No
 
 
 def test_all_models_dedupes_and_uses_first_step_effort() -> None:
-    s = Settings(_env_file=None, extract={"model": "a", "effort": "low"}, verify={"model": "b"}, synth={"model": "a"})
+    s = make(extract={"model": "a", "effort": "low"}, verify={"model": "b"}, synth={"model": "a"})
     targets = ping_targets(s, all_models=True)
     assert [(steps, cfg.model, cfg.effort) for steps, cfg in targets] == [
         (["extract", "synth"], "a", "low"),
@@ -41,9 +49,9 @@ def test_all_models_dedupes_and_uses_first_step_effort() -> None:
 
 
 async def test_run_pings_reports_each_model() -> None:
-    s = Settings(_env_file=None, extract={"model": "a"}, verify={"model": "b"}, synth={"model": "c"})
+    s = make(extract={"model": "a"}, verify={"model": "b"}, synth={"model": "c"})
 
-    def respond(call):
+    def respond(call: FakeCall) -> LLMResult[PingResult] | LLMError:
         if call.model == "b":
             return LLMRequestError("model not found")
         return fake_result(PingResult(answer="pong", ok=True), prompt_id=call.prompt_id, model=call.model)

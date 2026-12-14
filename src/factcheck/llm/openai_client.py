@@ -138,10 +138,12 @@ def _to_result[T: BaseModel](
         raise LLMServerError(f"response failed: {getattr(error, 'message', None) or 'no detail'}", **ctx)
 
     texts: list[str] = []
-    for item in response.output or []:
+    output: list[Any] = response.output or []
+    for item in output:
         if item.type != "message" or getattr(item, "phase", None) not in (None, "final_answer"):
             continue
-        for content in item.content or []:
+        contents: list[Any] = item.content or []
+        for content in contents:
             if content.type == "refusal":
                 raise LLMRefused(f"model refused: {content.refusal}", **ctx)
             if content.type == "output_text" and content.text:

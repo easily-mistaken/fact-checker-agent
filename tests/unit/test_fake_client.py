@@ -2,7 +2,8 @@ import asyncio
 
 import pytest
 
-from factcheck.llm.client import LLMClient, LLMRateLimited, LLMTimeout, Message
+from factcheck.config import Effort
+from factcheck.llm.client import LLMClient, LLMRateLimited, LLMResult, LLMTimeout, Message
 from factcheck.llm.fake import FakeCall, FakeLLMClient, fake_result
 from factcheck.models import PingResult
 
@@ -10,21 +11,36 @@ MSG = [Message(role="user", content="ping")]
 PONG = PingResult(answer="pong", ok=True)
 
 
-async def call(client: LLMClient, prompt_id: str = "ping@v1", **overrides: object):
-    kwargs = {
-        "prompt_id": prompt_id,
-        "messages": MSG,
-        "schema": PingResult,
-        "model": "m",
-        "reasoning_effort": "none",
-        "max_output_tokens": 50,
-    } | overrides
-    return await client.complete(**kwargs)
+async def call(
+    client: LLMClient,
+    prompt_id: str = "ping@v1",
+    *,
+    model: str = "m",
+    reasoning_effort: Effort | None = "none",
+    temperature: float | None = None,
+    seed: int | None = None,
+) -> LLMResult[PingResult]:
+    return await client.complete(
+        prompt_id=prompt_id,
+        messages=MSG,
+        schema=PingResult,
+        model=model,
+        reasoning_effort=reasoning_effort,
+        max_output_tokens=50,
+        temperature=temperature,
+        seed=seed,
+    )
 
 
 async def test_queue_is_popped_in_order_and_errors_are_raised() -> None:
     fake = FakeLLMClient(
-        {"ping@v1": [fake_result(PONG, prompt_id="ping@v1"), LLMTimeout("slow"), fake_result(PONG, prompt_id="ping@v1", model="m2")]}
+        {
+            "ping@v1": [
+                fake_result(PONG, prompt_id="ping@v1"),
+                LLMTimeout("slow"),
+                fake_result(PONG, prompt_id="ping@v1", model="m2"),
+            ]
+        }
     )
     assert (await call(fake)).parsed == PONG
     with pytest.raises(LLMTimeout):
