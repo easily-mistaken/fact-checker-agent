@@ -6,7 +6,7 @@ Extracts the atomic factual claims in an English article, verifies each with sev
 
 - **Language / Runtime**: Python 3.13, asyncio throughout (`AsyncOpenAI`, `TaskGroup`, `Semaphore`)
 - **Layout**: `src/` layout, one package `factcheck`: `llm/` (contract + OpenAI adapter + fake), `pipeline/`, `prompts/` (versioned Jinja), `models.py`, `config.py`, `cli.py`; `api/`, `worker/`, `db/` arrive in Release 3
-- **Key dependencies**: `openai` (Responses API, Structured Outputs), Pydantic + pydantic-settings, Jinja2, Typer + Rich, structlog; FastAPI + Postgres in Release 3 ([spec 0001](docs/specs/0001-stack-architecture/index.md))
+- **Key dependencies**: `openai` (Responses API, Structured Outputs), Pydantic + pydantic-settings, Jinja2, Typer + Rich, structlog, rapidfuzz (fuzzy span matching); FastAPI + Postgres in Release 3 ([spec 0001](docs/specs/0001-stack-architecture/index.md))
 - **Package manager**: uv (`pyproject.toml` + `uv.lock`)
 - **Tooling** (config in `pyproject.toml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`): Ruff (lint + format), Pyright strict, pre-commit (ruff check, ruff format, pyright on every commit), GitHub Actions CI on push (ruff, pyright, offline pytest via uv)
 
@@ -18,7 +18,8 @@ Skateboard: ship the smallest usable whole first (a CLI that fact checks one art
 
 ```bash
 uv sync                           # install
-uv run factcheck --help           # CLI (ping, prompts lock)
+uv run factcheck --help           # CLI (ping, extract, prompts lock)
+uv run factcheck extract article.md # extract claims with spans (--json for JSON, - reads stdin; needs OPENAI_API_KEY)
 uv run factcheck ping --all-models # one typed call per step's model (needs OPENAI_API_KEY)
 uv run factcheck prompts lock     # freeze new prompt versions in prompts/lock.json
 uv run pytest                     # offline tests (live tests excluded by default)
