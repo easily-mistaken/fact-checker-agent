@@ -1,7 +1,7 @@
 # 0004. Report synthesis with code written counts, and the `factcheck run` command
 
 **Date**: 2026-12-15
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 

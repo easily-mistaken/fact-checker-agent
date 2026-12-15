@@ -15,7 +15,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 2 | Coding standards & tooling | Foundation | done |
 | 3 | Claim extraction | Release 1 | done |
 | 4 | Claim verification with voting | Release 1 | done |
-| 5 | Report synthesis & CLI run | Release 1 | in-progress |
+| 5 | Report synthesis & CLI run | Release 1 | done |
 | 6 | Eval datasets | Release 2 | planned |
 | 7 | Eval harness & scoring | Release 2 | planned |
 | 8 | Data model | Release 3 | planned |
@@ -77,7 +77,7 @@ spec [0003](../specs/0003-claim-verification-voting/index.md) · code in [src/fa
 - [x] Verify it: `/check verify claim verification with voting`
 - [x] Test it: `/test claim verification with voting`
 
-### 5. Report synthesis & CLI run · in-progress
+### 5. Report synthesis & CLI run · done
 Write the 2 to 4 sentence summary (`synth@v1`) from verdicts and totals computed in code, and wire extract, verify, and synthesise into one CLI command that prints a results table. BRIEF §5.3 already decides the prompt and rules.
 **Done when:** one command runs end to end on a sample article and prints claims, verdicts, votes, and summary; the numbers in the summary are checked in code against the real totals.
 spec [0004](../specs/0004-report-synthesis-cli-run/index.md) · code in [src/factcheck/pipeline/synth.py](../../src/factcheck/pipeline/synth.py) · [src/factcheck/cli.py](../../src/factcheck/cli.py)
@@ -87,8 +87,8 @@ spec [0004](../specs/0004-report-synthesis-cli-run/index.md) · code in [src/fac
   - [x] Thin `synthesize_report()` plus the `factcheck run` command, end to end with the failed claims skip and `report_error` (AC-1, AC-2, AC-4, AC-11 to AC-14)
   - [x] Commentary check and the shared retry with problems fed back (AC-5 to AC-8, AC-14, AC-15)
   - [x] Offline tests, then a live run on `sample.md` and prompt lock (AC-1 to AC-16)
-- [ ] Verify it: `/check verify report synthesis & CLI run`
-- [ ] Test it: `/test report synthesis & CLI run`
+- [x] Verify it: `/check verify report synthesis & CLI run`
+- [x] Test it: `/test report synthesis & CLI run`
 
 ## Release 2: Measure it (M1)
 
