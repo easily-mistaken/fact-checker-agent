@@ -1,5 +1,6 @@
 {
   "extract@v1": "ef02c883cff10e5d9de7f2659813a44670065ac65506da79caad11cd0385e1f4",
   "ping@v1": "10cd936bcb4e9be5e5eeb8c8b074f77a94394cadbec9b0a682fd1a496b2ced6e",
+  "synth@v1": "916272d1e0425e17ff8edff91f3651cf37efa22fa0c45b808124fd1a8a3bf1aa",
   "verify@v1": "0dbc9301ce9e669a0fd440a80c79b5fc1aaa0a88722f7d83c9b061a512671a23"
 }

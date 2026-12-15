@@ -18,9 +18,10 @@ Skateboard: ship the smallest usable whole first (a CLI that fact checks one art
 
 ```bash
 uv sync                           # install
-uv run factcheck --help           # CLI (ping, extract, verify, prompts lock)
+uv run factcheck --help           # CLI (ping, extract, verify, run, prompts lock)
 uv run factcheck extract article.md # extract claims with spans (--json for JSON, - reads stdin; needs OPENAI_API_KEY)
 uv run factcheck verify article.md # extract, then k votes per claim (--json; exit 1 if any claim failed; needs OPENAI_API_KEY)
+uv run factcheck run article.md   # end to end: extract, verify, then summary (--json adds report + report_error; exit 1 on failed claims or no summary; needs OPENAI_API_KEY)
 uv run factcheck ping --all-models # one typed call per step's model (needs OPENAI_API_KEY)
 uv run factcheck prompts lock     # freeze new prompt versions in prompts/lock.json
 uv run pytest                     # offline tests (live tests excluded by default)

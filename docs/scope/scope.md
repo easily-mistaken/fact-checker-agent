@@ -15,7 +15,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 2 | Coding standards & tooling | Foundation | done |
 | 3 | Claim extraction | Release 1 | done |
 | 4 | Claim verification with voting | Release 1 | done |
-| 5 | Report synthesis & CLI run | Release 1 | planned |
+| 5 | Report synthesis & CLI run | Release 1 | done |
 | 6 | Eval datasets | Release 2 | planned |
 | 7 | Eval harness & scoring | Release 2 | planned |
 | 8 | Data model | Release 3 | planned |
@@ -77,10 +77,18 @@ spec [0003](../specs/0003-claim-verification-voting/index.md) · code in [src/fa
 - [x] Verify it: `/check verify claim verification with voting`
 - [x] Test it: `/test claim verification with voting`
 
-### 5. Report synthesis & CLI run
+### 5. Report synthesis & CLI run · done
 Write the 2 to 4 sentence summary (`synth@v1`) from verdicts and totals computed in code, and wire extract, verify, and synthesise into one CLI command that prints a results table. BRIEF §5.3 already decides the prompt and rules.
 **Done when:** one command runs end to end on a sample article and prints claims, verdicts, votes, and summary; the numbers in the summary are checked in code against the real totals.
-- [ ] Build it: `/develop report synthesis & CLI run`
+spec [0004](../specs/0004-report-synthesis-cli-run/index.md) · code in [src/factcheck/pipeline/synth.py](../../src/factcheck/pipeline/synth.py) · [src/factcheck/cli.py](../../src/factcheck/cli.py)
+- [x] Design it (spec): `/architect report synthesis & CLI run`
+- [x] Build it: `/develop report synthesis & CLI run`
+  - [x] Models, `count_sentence`, and the draft `synth@v1` prompt (AC-3, AC-9, AC-10)
+  - [x] Thin `synthesize_report()` plus the `factcheck run` command, end to end with the failed claims skip and `report_error` (AC-1, AC-2, AC-4, AC-11 to AC-14)
+  - [x] Commentary check and the shared retry with problems fed back (AC-5 to AC-8, AC-14, AC-15)
+  - [x] Offline tests, then a live run on `sample.md` and prompt lock (AC-1 to AC-16)
+- [x] Verify it: `/check verify report synthesis & CLI run`
+- [x] Test it: `/test report synthesis & CLI run`
 
 ## Release 2: Measure it (M1)
 
@@ -154,6 +162,7 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Weighted voting**: weights learned from the eval set
 - **Untrusted input guardrails**: prompt injection defence for article text · needs a decision
 - **Private articles**: stop sharing results across users for identical text · needs a decision
+- **BRIEF §5.3 note**: point the BRIEF's synthesis prompt at spec 0004, which replaces it · from spec 0004
 - **Long articles**: chunked extraction with coreference across chunks, for input over `extract.max_article_chars` · needs a decision · from spec 0002
 
 ## Legend

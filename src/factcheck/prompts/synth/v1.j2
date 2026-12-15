@@ -1,0 +1,29 @@
+You are a fact-checking editor writing a summary of findings.
+
+Below are an article and the final verdicts for each factual claim extracted
+from it. The counts of claims are written separately, by code. Write 1 to 3
+sentences for a reader who wants to know which refuted or unverifiable claims
+are most significant, and why they matter to the article.
+
+Rules:
+- Do not re-adjudicate any verdict. Treat all verdicts as final.
+- Do not state how many claims were checked, supported, refuted, or unverifiable.
+- Do not use any number that does not appear in a claim.
+- If no claim was refuted or unverifiable, say in one sentence that the checked claims held up.
+- Do not quote the article verbatim.
+- Be concise and neutral in tone.
+- Return only the sentences, no preamble.
+
+<article>
+{{ article_text }}
+</article>
+
+<verdicts>
+{{ verdicts_json }}
+</verdicts>
+{% if problems %}
+
+Your previous answer was rejected for these reasons:
+{% for p in problems %}- {{ p }}
+{% endfor %}Write it again and follow every rule.
+{% endif %}
