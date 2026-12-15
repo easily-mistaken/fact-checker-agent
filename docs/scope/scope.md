@@ -97,11 +97,11 @@ Hand labelled data: 10 to 20 seeded Wikipedia style paragraphs with facts delibe
 **Done when:** both sets exist in a versioned format, with expected claims and expected verdicts for every item.
 spec [0005](../specs/0005-eval-datasets/index.md) · code in `src/factcheck/evals/`, data in `evals/datasets/`
 - [x] Design it (spec): `/architect eval datasets`
-- [ ] Build it: `/develop eval datasets`
+- [x] Build it: `/develop eval datasets`
   - [x] Loader, label rules, and `factcheck evals check` with one real seeded item (AC-1 to AC-8, AC-11, AC-12, AC-14, AC-15)
   - [x] Hash lock and `factcheck evals lock` (AC-9, AC-10, AC-13)
-  - [ ] Labelling guide, then 12 seeded items locked as `seeded@v1` (AC-17, AC-19)
-  - [ ] 16 adversarial items locked as `adversarial@v1`, plus the real data CI test (AC-16, AC-18)
+  - [x] Labelling guide, then 12 seeded items locked as `seeded@v1` (AC-17, AC-19)
+  - [x] 16 adversarial items locked as `adversarial@v1`, plus the real data CI test (AC-16, AC-18)
 - [ ] Verify it: `/check verify eval datasets`
 - [ ] Test it: `/test eval datasets`
 
