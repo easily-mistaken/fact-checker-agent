@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from itertools import pairwise
 from typing import Literal, Self
 
-from pydantic import BaseModel, Field, NonNegativeInt, PositiveInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt, model_validator
 
 type SpanMethod = Literal["exact", "normalized", "fuzzy", "none"]
 type ExtractionFlag = Literal["no_claims", "many_claims"]
@@ -14,6 +14,7 @@ type Verdict = Literal["supported", "refuted", "unverifiable"]
 type ConfidenceLabel = Literal["high", "medium", "low"]
 type VoteStatus = Literal["ok", "failed"]
 type ClaimStatus = Literal["verified", "failed"]
+type ReportSource = Literal["llm", "template"]
 
 
 class PingResult(BaseModel):
@@ -183,6 +184,16 @@ class VerdictCounts(BaseModel):
         )
 
 
+def count_sentence(totals: VerdictCounts) -> str:
+    """The code written first sentence of every LLM summary, counts as digits (spec 0004, AC-3)."""
+    n = totals.total
+    noun = "claim" if n == 1 else "claims"
+    return (
+        f"Checked {n} {noun}: {totals.supported} supported, {totals.refuted} refuted,"
+        f" {totals.unverifiable} unverifiable."
+    )
+
+
 class ClaimVerdict(BaseModel):
     """The tallied outcome for one claim, with its full vote breakdown."""
 
@@ -239,4 +250,62 @@ class VerificationResult(BaseModel):
         ok = [vote for v in self.verdicts for vote in v.votes if vote.status == "ok"]
         if (self.tokens_in, self.tokens_out) != (sum(v.tokens_in for v in ok), sum(v.tokens_out for v in ok)):
             raise ValueError("token totals must be the sums over ok votes")
+        return self
+
+
+# LLM schema for `synth@v1`. The field docstring is the schema description the model sees, so
+# attribute docstrings are switched on here. No string constraints (strict Structured Outputs).
+class SynthAnswer(BaseModel):
+    """Your commentary on the article's verdicts."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+    commentary: str
+    """1 to 3 sentences on the most significant refuted or unverifiable claims. No counts, no preamble."""
+
+
+NO_CLAIMS_SUMMARY = "No checkable factual claims were found in this article."
+
+
+class Report(BaseModel):
+    """The article summary: a code written count sentence plus checked LLM commentary, or the no claims template.
+
+    Exists only when every claim was verified and the commentary passed the check (spec 0004).
+    """
+
+    article_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    summary: str = Field(min_length=1)
+    commentary: str | None = None
+    source: ReportSource
+    totals: VerdictCounts
+    prompt_id: str | None = None
+    model: str | None = None
+    """Provider snapshot of the passing attempt."""
+    attempts: Literal[0, 1, 2]
+    tokens_in: NonNegativeInt = 0
+    tokens_out: NonNegativeInt = 0
+    """Summed over every attempt; a malformed attempt counts 0."""
+    latency_ms: NonNegativeInt = 0
+    """Wall time from the first call's start to the last call's end."""
+    raw_response: str | None = None
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        if self.totals.failed:
+            raise ValueError("a report needs every claim verified (totals.failed == 0)")
+        if (self.source == "template") != (self.totals.total == 0):
+            raise ValueError("source is 'template' if and only if there are zero claims")
+        provenance = (self.commentary, self.prompt_id, self.model, self.raw_response)
+        if self.source == "llm":
+            if any(v is None for v in provenance):
+                raise ValueError("an llm report needs commentary, prompt_id, model, and raw_response")
+            if self.attempts not in (1, 2):
+                raise ValueError("an llm report takes 1 or 2 attempts")
+            if self.summary != f"{count_sentence(self.totals)} {self.commentary}":
+                raise ValueError("an llm summary is the count sentence, a space, then the commentary")
+        else:
+            if any(v is not None for v in provenance):
+                raise ValueError("a template report has no commentary, prompt_id, model, or raw_response")
+            if (self.attempts, self.tokens_in, self.tokens_out, self.latency_ms) != (0, 0, 0, 0):
+                raise ValueError("a template report has 0 attempts, tokens, and latency")
         return self
