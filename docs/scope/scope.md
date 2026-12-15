@@ -67,7 +67,7 @@ spec [0002](../specs/0002-claim-extraction.md) · code in [src/factcheck/pipelin
 ### 4. Claim verification with voting · in-progress
 Verify each claim with k=3 independent votes (`verify@v1`), in parallel under a semaphore. The majority sets the verdict, and vote agreement sets the confidence.
 **Done when:** every claim gets a verdict, an agreement based confidence, and the vote breakdown; a three way split resolves to `unverifiable`; in flight calls never exceed the configured cap.
-spec [0003](../specs/0003-claim-verification-voting.md) · code in [src/factcheck/pipeline/](../../src/factcheck/pipeline/)
+spec [0003](../specs/0003-claim-verification-voting/index.md) · code in [src/factcheck/pipeline/](../../src/factcheck/pipeline/)
 - [x] Design it (spec): `/architect claim verification with voting`
 - [x] Build it: `/develop claim verification with voting`
   - [x] Models with validators, the draft `verify@v1` prompt, and the pure `tally` rule (AC-1 to AC-6, AC-16)
