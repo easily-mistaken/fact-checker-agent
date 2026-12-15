@@ -10,7 +10,7 @@ import math
 import re
 import time
 from collections.abc import Sequence
-from typing import Literal
+from typing import Final, Literal
 
 import structlog
 
@@ -22,8 +22,11 @@ from factcheck.prompts.registry import render
 
 log = structlog.get_logger(__name__)
 
-BAD_OUTPUT_RETRIES = 1
-"""Interim: one immediate retry on malformed output (BRIEF §6). #12 replaces this with the shared policy."""
+BAD_OUTPUT_RETRIES: Final[Literal[0, 1]] = 1
+"""Interim: one immediate retry on malformed output (BRIEF §6). #12 replaces this with the shared policy.
+
+Only 0 or 1 is allowed: `_ATTEMPTS` and `Vote.attempts` stop at 2, so Pyright rejects a larger value here.
+"""
 
 _ATTEMPTS: tuple[Literal[1, 2], ...] = (1, 2)
 _ARTICLE_ID = re.compile(r"[0-9a-f]{64}")

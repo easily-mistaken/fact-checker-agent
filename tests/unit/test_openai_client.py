@@ -176,6 +176,10 @@ BLOCKED_OUTPUT = {
         (status_error(openai.BadRequestError, 400), LLMRequestError),
         (status_error(openai.BadRequestError, 400, body={"code": "invalid_value", "message": "x"}), LLMRequestError),
         (status_error(openai.BadRequestError, 400, body=BLOCKED_OUTPUT), LLMRefused),
+        (
+            status_error(openai.BadRequestError, 400, body={**BLOCKED_OUTPUT, "message": "Something else."}),
+            LLMRequestError,
+        ),
         (status_error(openai.AuthenticationError, 401), LLMRequestError),
     ],
 )

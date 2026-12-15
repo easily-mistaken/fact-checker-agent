@@ -92,6 +92,21 @@ class OpenAILLMClient:
 
 _BLOCKED_OUTPUT_CODE = "invalid_response"
 """Error body `code` the provider sends with a 400 when it blocks a generated output."""
+_BLOCKED_OUTPUT_MESSAGE = "Request blocked."
+"""Error body `message` sent with that code (seen 2026-12-15)."""
+
+
+def _is_blocked_output(body: object) -> bool:
+    """True only for the exact error body the provider sends when it blocks a generated output.
+
+    Matching the message too keeps the mapping narrow: any other `invalid_response` 400 stays a request error and
+    aborts the run early instead of failing every vote.
+    """
+    match body:
+        case {"code": str(code), "message": str(message)}:
+            return code == _BLOCKED_OUTPUT_CODE and message.strip() == _BLOCKED_OUTPUT_MESSAGE
+        case _:
+            return False
 
 
 def _map_api_error(exc: openai.APIError, ids: dict[str, str]) -> Exception:
@@ -105,7 +120,7 @@ def _map_api_error(exc: openai.APIError, ids: dict[str, str]) -> Exception:
             return LLMServerError(msg, **ids)
         case openai.APIStatusError() if exc.status_code >= 500:
             return LLMServerError(msg, **ids)
-        case openai.BadRequestError() if exc.code == _BLOCKED_OUTPUT_CODE:
+        case openai.BadRequestError() if _is_blocked_output(exc.body):
             # A 400 that stops one generated output ("Request blocked."): the request was valid and the same
             # prompt succeeds on another try, so it is a refusal, not a request error that would abort a run.
             return LLMRefused(msg, **ids)
