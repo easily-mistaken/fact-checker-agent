@@ -9,10 +9,12 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 from pydantic import ValidationError
 from rich.console import Console
+from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
@@ -20,8 +22,9 @@ from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_se
 from factcheck.llm import build_llm_client
 from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMResult
 from factcheck.logging import configure_logging
-from factcheck.models import Claim, ClaimVerdict, ExtractionResult, PingResult, VerificationResult
+from factcheck.models import Claim, ClaimVerdict, ExtractionResult, PingResult, Report, VerificationResult
 from factcheck.pipeline.extract import ArticleInputError, extract_claims
+from factcheck.pipeline.synth import SummaryCheckError, synthesize_report
 from factcheck.pipeline.verify import verify_claims
 from factcheck.prompts.registry import PromptError, registry, render
 
@@ -183,6 +186,22 @@ def extraction_table(result: ExtractionResult) -> Table:
     return table
 
 
+def exit_on_extract_llm_error(exc: LLMError) -> NoReturn:
+    """An `LLMError` that ends a run before any table is printed: exit 1, with the extract cap hint."""
+    err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
+    if isinstance(exc, LLMIncomplete):
+        err.print(Text("The output hit its token cap. Try raising FACTCHECK_EXTRACT__MAX_OUTPUT_TOKENS."))
+    raise typer.Exit(1) from exc
+
+
+def read_article_or_exit(source: str) -> str:
+    try:
+        return read_article(source)
+    except (OSError, UnicodeDecodeError) as exc:
+        err.print(Text(f"Cannot read the article from {source}: {exc}"), style="red")
+        raise typer.Exit(2) from exc
+
+
 def print_no_claims_notice() -> None:
     err.print(Text("No claims found: the model returned none, or every item was dropped."), style="yellow")
 
@@ -194,11 +213,7 @@ def extract(
 ) -> None:
     """Extract the article's factual claims with one LLM call and show their spans."""
     settings = _settings()
-    try:
-        text = read_article(source)
-    except (OSError, UnicodeDecodeError) as exc:
-        err.print(Text(f"Cannot read the article from {source}: {exc}"), style="red")
-        raise typer.Exit(2) from exc
+    text = read_article_or_exit(source)
 
     async def go() -> ExtractionResult:
         client = build_llm_client(settings)
@@ -213,10 +228,7 @@ def extract(
         err.print(Text(str(exc)), style="red")
         raise typer.Exit(2) from exc
     except LLMError as exc:
-        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
-        if isinstance(exc, LLMIncomplete):
-            err.print(Text("The output hit its token cap. Try raising FACTCHECK_EXTRACT__MAX_OUTPUT_TOKENS."))
-        raise typer.Exit(1) from exc
+        exit_on_extract_llm_error(exc)
 
     if "no_claims" in result.flags:
         print_no_claims_notice()
@@ -290,11 +302,7 @@ def verify(
 ) -> None:
     """Extract the article's claims, verify each with k votes, and show verdicts with their votes."""
     settings = _settings()
-    try:
-        text = read_article(source)
-    except (OSError, UnicodeDecodeError) as exc:
-        err.print(Text(f"Cannot read the article from {source}: {exc}"), style="red")
-        raise typer.Exit(2) from exc
+    text = read_article_or_exit(source)
 
     async def go() -> tuple[ExtractionResult, VerificationResult]:
         # Check the verify prompt first, so a missing or unlocked one costs no extract call.
@@ -315,10 +323,7 @@ def verify(
         err.print(Text(str(exc)), style="red")
         raise typer.Exit(2) from exc
     except LLMError as exc:
-        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
-        if isinstance(exc, LLMIncomplete):
-            err.print(Text("The output hit its token cap. Try raising FACTCHECK_EXTRACT__MAX_OUTPUT_TOKENS."))
-        raise typer.Exit(1) from exc
+        exit_on_extract_llm_error(exc)
 
     if "no_claims" in extraction.flags:
         print_no_claims_notice()
@@ -332,11 +337,130 @@ def verify(
         out.print(verification_table(extraction, verification))
         out.print(Text(verification_footer(extraction, verification)))
 
+    if verification.totals.failed:
+        print_failed_notice(verification)
+        raise typer.Exit(1)
+
+
+def print_failed_notice(verification: VerificationResult) -> None:
+    """The failed claims count on stderr, plus the verify cap hint when a failed vote hit its token cap."""
     failed = verification.totals.failed
-    if failed:
-        err.print(Text(f"{failed} claim(s) failed: too many votes failed to reach a verdict."), style="red")
-        if any(v.error_type == "LLMIncomplete" for cv in verification.verdicts for v in cv.votes):
-            err.print(Text("Try raising FACTCHECK_VERIFY__MAX_OUTPUT_TOKENS."))
+    err.print(Text(f"{failed} claim(s) failed: too many votes failed to reach a verdict."), style="red")
+    if any(v.error_type == "LLMIncomplete" for cv in verification.verdicts for v in cv.votes):
+        err.print(Text("Try raising FACTCHECK_VERIFY__MAX_OUTPUT_TOKENS."))
+
+
+type SynthError = SummaryCheckError | LLMError
+
+
+@dataclass
+class RunOutcome:
+    extraction: ExtractionResult
+    verification: VerificationResult
+    report: Report | None
+    synth_error: SynthError | None
+
+
+def report_error_code(outcome: RunOutcome) -> str | None:
+    """`report_error` in the JSON: why the report is missing, or null when it exists."""
+    if outcome.report is not None:
+        return None
+    if outcome.synth_error is None:
+        return "claims_failed"
+    if isinstance(outcome.synth_error, SummaryCheckError):
+        return "summary_check_failed"
+    return type(outcome.synth_error).__name__
+
+
+def summary_panel(report: Report) -> Panel:
+    title = f"summary ({report.prompt_id})" if report.source == "llm" else "summary (template)"
+    return Panel(Text(report.summary), title=Text(title), title_align="left")
+
+
+def report_footer_line(report: Report) -> str:
+    return (
+        f"report {report.source} · model {report.model or 'none'} · attempts {report.attempts}"
+        f" · tokens in/out {report.tokens_in}/{report.tokens_out} · latency {report.latency_ms} ms"
+    )
+
+
+def print_synth_error(error: SynthError) -> None:
+    """Stderr lines for a missing summary. Rejected commentary is never printed."""
+    if isinstance(error, SummaryCheckError):
+        err.print(Text(f"No summary: {error}."), style="red")
+        for n, attempt in enumerate(error.attempts, start=1):
+            why = attempt.error_type or "; ".join(attempt.problems)
+            err.print(Text(f"attempt {n}: {why}"))
+        return
+    err.print(Text(f"No summary: {type(error).__name__}: {error}"), style="red")
+    if isinstance(error, LLMIncomplete):
+        err.print(Text("Try raising FACTCHECK_SYNTH__MAX_OUTPUT_TOKENS."))
+
+
+@app.command()
+def run(
+    source: str = typer.Argument(..., metavar="PATH|-", help="Article file, or - to read stdin."),
+    json_out: bool = typer.Option(False, "--json", help="Print only the extraction, verification, and report JSON."),
+) -> None:
+    """Fact check an article end to end: extract claims, verify each with k votes, and write a summary."""
+    settings = _settings()
+    text = read_article_or_exit(source)
+
+    async def go() -> RunOutcome:
+        # Check both later prompts first, so a missing or unlocked one costs no extract call.
+        allow = settings.allow_unlocked_prompts
+        render(settings.prompt_id("verify"), allow_unlocked=allow, claim_text="x")
+        render(settings.prompt_id("synth"), allow_unlocked=allow, article_text="x", verdicts_json="[]", problems=[])
+        client = build_llm_client(settings)
+        try:
+            extraction = await extract_claims(text, client=client, settings=settings)
+            verification = await verify_claims(
+                extraction.article_id, extraction.claims, client=client, settings=settings
+            )
+            outcome = RunOutcome(extraction, verification, report=None, synth_error=None)
+            if verification.totals.failed == 0:
+                try:
+                    outcome.report = await synthesize_report(
+                        text, extraction, verification, client=client, settings=settings
+                    )
+                except (SummaryCheckError, LLMError) as exc:
+                    outcome.synth_error = exc
+            return outcome
+        finally:
+            await client.aclose()
+
+    try:
+        outcome = asyncio.run(go())
+    except (ArticleInputError, ConfigError, PromptError) as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    except LLMError as exc:
+        exit_on_extract_llm_error(exc)
+
+    extraction, verification, report = outcome.extraction, outcome.verification, outcome.report
+    if "no_claims" in extraction.flags:
+        print_no_claims_notice()
+    if json_out:
+        payload = {
+            "extraction": extraction.model_dump(mode="json"),
+            "verification": verification.model_dump(mode="json"),
+            "report": report.model_dump(mode="json") if report else None,
+            "report_error": report_error_code(outcome),
+        }
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        out.print(verification_table(extraction, verification))
+        if report:
+            out.print(summary_panel(report))
+        footer = verification_footer(extraction, verification)
+        out.print(Text(f"{footer}\n{report_footer_line(report)}" if report else footer))
+
+    if verification.totals.failed:
+        print_failed_notice(verification)
+        err.print(Text("Summary skipped."))
+        raise typer.Exit(1)
+    if outcome.synth_error is not None:
+        print_synth_error(outcome.synth_error)
         raise typer.Exit(1)
 
 
