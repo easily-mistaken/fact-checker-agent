@@ -1,7 +1,7 @@
 # 0005. Eval datasets as versioned, hand labelled article folders
 
 **Date**: 2026-12-15
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
