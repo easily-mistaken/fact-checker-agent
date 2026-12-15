@@ -36,6 +36,17 @@ def test_extract_prompt_is_locked_and_renders_the_article_in_tags() -> None:
     assert "character for character" in message.content
 
 
+def test_verify_prompt_is_locked_and_renders_the_claim_in_tags() -> None:
+    assert "verify@v1" in registry.load_lock()
+    (message,) = render("verify@v1", claim_text="Ada was born in 1815.")
+    assert message.role == "user"
+    assert "<claim>Ada was born in 1815.</claim>" in message.content
+    for verdict in ("SUPPORTED", "REFUTED", "UNVERIFIABLE"):
+        assert f"- {verdict}:" in message.content
+    assert "prefer UNVERIFIABLE" in message.content
+    assert "Do not correct it into a nearby true claim." in message.content
+
+
 @pytest.fixture
 def reg(tmp_path: Path) -> PromptRegistry:
     (tmp_path / "greet").mkdir()
