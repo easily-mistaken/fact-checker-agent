@@ -90,6 +90,10 @@ class OpenAILLMClient:
             return result
 
 
+_BLOCKED_OUTPUT_CODE = "invalid_response"
+"""Error body `code` the provider sends with a 400 when it blocks a generated output."""
+
+
 def _map_api_error(exc: openai.APIError, ids: dict[str, str]) -> Exception:
     msg = f"{type(exc).__name__}: {exc}"
     match exc:
@@ -101,6 +105,10 @@ def _map_api_error(exc: openai.APIError, ids: dict[str, str]) -> Exception:
             return LLMServerError(msg, **ids)
         case openai.APIStatusError() if exc.status_code >= 500:
             return LLMServerError(msg, **ids)
+        case openai.BadRequestError() if exc.code == _BLOCKED_OUTPUT_CODE:
+            # A 400 that stops one generated output ("Request blocked."): the request was valid and the same
+            # prompt succeeds on another try, so it is a refusal, not a request error that would abort a run.
+            return LLMRefused(msg, **ids)
         case openai.APIStatusError():
             return LLMRequestError(msg, **ids)
         case _:

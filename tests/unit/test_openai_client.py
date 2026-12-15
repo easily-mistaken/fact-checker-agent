@@ -149,8 +149,20 @@ async def test_bad_responses_raise_the_right_error(resp: FakeResponse, error: ty
     assert exc.value.raw_response is not None
 
 
-def status_error(cls: type[openai.APIStatusError], code: int, headers: dict[str, str] | None = None):
-    return cls("boom", response=httpx2.Response(code, request=REQ, headers=headers or {}), body=None)
+def status_error(
+    cls: type[openai.APIStatusError], code: int, headers: dict[str, str] | None = None, body: object | None = None
+):
+    return cls("boom", response=httpx2.Response(code, request=REQ, headers=headers or {}), body=body)
+
+
+# What the provider sent on 2026-12-15 (request req_fe92140f787948258102c0c4fbfa2d13): a 400 that blocks one generated
+# output, while the same prompt succeeds on other samples. The request is fine; the output was stopped.
+BLOCKED_OUTPUT = {
+    "code": "invalid_response",
+    "message": "Request blocked.",
+    "param": None,
+    "type": "invalid_request_error",
+}
 
 
 @pytest.mark.parametrize(
@@ -162,6 +174,8 @@ def status_error(cls: type[openai.APIStatusError], code: int, headers: dict[str,
         (status_error(openai.InternalServerError, 503), LLMServerError),
         (status_error(openai.NotFoundError, 404), LLMRequestError),
         (status_error(openai.BadRequestError, 400), LLMRequestError),
+        (status_error(openai.BadRequestError, 400, body={"code": "invalid_value", "message": "x"}), LLMRequestError),
+        (status_error(openai.BadRequestError, 400, body=BLOCKED_OUTPUT), LLMRefused),
         (status_error(openai.AuthenticationError, 401), LLMRequestError),
     ],
 )
