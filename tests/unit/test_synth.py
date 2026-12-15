@@ -9,11 +9,20 @@ from structlog.testing import capture_logs
 from synth_support import AID, PROMPT, TEXT, results, synth
 from verify_support import make
 
-from factcheck.llm.client import LLMBadOutput, LLMError, LLMIncomplete, LLMRequestError, LLMTimeout
+from factcheck.llm.client import (
+    LLMBadOutput,
+    LLMError,
+    LLMIncomplete,
+    LLMRateLimited,
+    LLMRefused,
+    LLMRequestError,
+    LLMServerError,
+    LLMTimeout,
+)
 from factcheck.llm.fake import FakeLLMClient, Outcome
 from factcheck.models import NO_CLAIMS_SUMMARY, Report, SynthAnswer, VerdictCounts, count_sentence
 from factcheck.pipeline.synth import SummaryCheckError, SynthAttemptFailure, synthesize_report
-from factcheck.prompts.registry import PromptError
+from factcheck.prompts.registry import PromptError, registry
 
 GOOD = "The 1867 birth year was refuted, which undercuts the article's opening."
 COUNT = "Two of the claims were refuted."
@@ -140,13 +149,30 @@ async def test_empty_commentary_is_rejected() -> None:
     assert [a.problems for a in caught.value.attempts] == [("commentary is empty",)] * 2
 
 
-@pytest.mark.parametrize("error", [LLMTimeout("t"), LLMIncomplete("cap"), LLMRequestError("bad key")])
-@pytest.mark.parametrize("on_retry", [False, True])
-async def test_other_llm_errors_propagate_without_retry(error: LLMError, on_retry: bool) -> None:
-    # covers: AC-8
+@pytest.mark.parametrize(
+    "error",
+    [
+        LLMTimeout("t"),
+        LLMIncomplete("cap"),
+        LLMRequestError("bad key"),
+        LLMRateLimited("slow down"),
+        LLMServerError("500"),
+        LLMRefused("no"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+@pytest.mark.parametrize("on_retry", [False, True], ids=["first_attempt", "retry"])
+async def test_other_llm_errors_propagate_unchanged_without_a_retry_in_code(error: LLMError, on_retry: bool) -> None:
+    # covers: AC-8 (the same exception object, no extra call after it)
+    extraction, verification = results(("refuted", "supported"))
     outcomes: list[Outcome] = [synth(COUNT), error] if on_retry else [error]
-    with pytest.raises(type(error)):
-        await run(outcomes)
+    fake = FakeLLMClient({PROMPT: outcomes})
+
+    with pytest.raises(type(error)) as caught:
+        await synthesize_report(TEXT, extraction, verification, client=fake, settings=make())
+
+    assert caught.value is error
+    assert len(fake.calls) == (2 if on_retry else 1)
 
 
 async def test_zero_claims_is_the_template_with_no_call() -> None:
@@ -279,3 +305,99 @@ async def test_failure_logs() -> None:
     with capture_logs() as logs:
         await run([], verdicts=())
     assert [e["event"] for e in logs] == ["synth.template"]
+
+
+async def test_check_failure_then_bad_output_keeps_both_failures_in_order() -> None:
+    # covers: AC-7 (either kind of rejection can come second; the retry still carries attempt 1's problems)
+    extraction, verification = results(("refuted", "supported"))
+    fake = FakeLLMClient({PROMPT: [synth(INVENTED), LLMBadOutput("junk")]})
+
+    with pytest.raises(SummaryCheckError) as caught:
+        await synthesize_report(TEXT, extraction, verification, client=fake, settings=make())
+
+    assert [(a.error_type, a.problems) for a in caught.value.attempts] == [
+        (None, ("1868 is not in any claim",)),
+        ("LLMBadOutput", ()),
+    ]
+    assert "- 1868 is not in any claim\n" in fake.calls[1].messages[0].content
+
+
+async def test_two_bad_outputs_raise_with_no_problems_and_identical_messages() -> None:
+    # covers: AC-7
+    extraction, verification = results(("refuted", "supported"))
+    fake = FakeLLMClient({PROMPT: [LLMBadOutput("a"), LLMBadOutput("b")]})
+
+    with pytest.raises(SummaryCheckError) as caught:
+        await synthesize_report(TEXT, extraction, verification, client=fake, settings=make())
+
+    assert str(caught.value) == "summary rejected twice: 0 check failures, 2 bad outputs"
+    assert all(a == SynthAttemptFailure(None, "LLMBadOutput", ()) for a in caught.value.attempts)
+    assert fake.calls[0].messages == fake.calls[1].messages
+
+
+async def test_a_passing_retry_takes_provenance_from_the_second_attempt() -> None:
+    # covers: AC-9 (model and raw_response from the passing attempt, tokens summed)
+    report, _ = await run(
+        [synth(INVENTED, model="snap-a", tokens_in=7, tokens_out=3), synth(GOOD, model="snap-b", tokens_in=11)]
+    )
+    assert (report.model, report.attempts) == ("snap-b", 2)
+    assert report.raw_response == SynthAnswer(commentary=GOOD).model_dump_json()
+    assert (report.tokens_in, report.tokens_out) == (18, 15)
+
+
+async def test_latency_spans_every_attempt() -> None:
+    # covers: AC-9 (perf_counter wall time from the first call's start to the last call's end)
+    extraction, verification = results(("refuted", "supported"))
+    fake = FakeLLMClient({PROMPT: [synth(COUNT), synth(GOOD)]}, delay_s=0.03)
+
+    report = await synthesize_report(TEXT, extraction, verification, client=fake, settings=make())
+
+    assert report.latency_ms >= 60
+
+
+async def test_commentary_may_quote_numbers_from_supported_claims_too() -> None:
+    # covers: AC-6 (allowed numbers come from every claim, not only refuted ones)
+    report, fake = await run([synth("The 1903 prize held up, so only the 1867 birth year was wrong.")])
+    assert report.attempts == 1
+    assert len(fake.calls) == 1
+
+
+async def test_a_single_claim_uses_the_singular_noun() -> None:
+    # covers: AC-3
+    report, _ = await run([synth(GOOD)], verdicts=("refuted",))
+    assert report.summary.startswith("Checked 1 claim: 0 supported, 1 refuted, 0 unverifiable. ")
+
+
+async def test_unlocked_prompt_is_refused_unless_settings_allow_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    # covers: AC-4 (rendering passes settings.allow_unlocked_prompts through)
+    no_lock: dict[str, str] = {}
+    monkeypatch.setattr(registry, "load_lock", lambda: no_lock)
+    extraction, verification = results(("supported",))
+    fake = FakeLLMClient({PROMPT: [synth("The checked claims held up.")]})
+
+    with pytest.raises(PromptError, match="no lock entry"):
+        await synthesize_report(
+            TEXT, extraction, verification, client=fake, settings=make(allow_unlocked_prompts=False)
+        )
+    assert fake.calls == []
+
+
+def test_synth_prompt_is_locked_and_renders_without_allow_unlocked() -> None:
+    # covers: AC-10
+    assert "synth@v1" in registry.load_lock()
+    (message,) = registry.render("synth@v1", article_text="A.", verdicts_json="[]", problems=[])
+    assert message.content.startswith("You are a fact-checking editor writing a summary of findings.")
+    assert message.content.endswith("<verdicts>\n[]\n</verdicts>")
+
+
+async def test_retry_failure_logs_attempt_2_and_failures_log_no_text() -> None:
+    # covers: AC-15
+    with capture_logs() as logs, pytest.raises(LLMTimeout):
+        await run([synth(INVENTED), LLMTimeout("secret detail")])
+    (failed,) = [e for e in logs if e["event"] == "synth.failed"]
+    assert failed["attempt"] == 2
+
+    with capture_logs() as logs, pytest.raises(SummaryCheckError):
+        await run([synth(INVENTED), synth(INVENTED)])
+    dumped = repr(logs)
+    assert all(text not in dumped for text in (INVENTED, "1868", "Marie Curie", "secret detail"))

@@ -240,3 +240,16 @@ def test_one_client_serves_both_steps_and_is_closed_once(
 
     assert result.exit_code == (1 if abort else 0)
     assert (len(factory.built), factory.closed) == (1, 1)
+
+
+def test_failed_claim_stderr_is_exactly_the_shared_notice(fakes: FakeFactory, tmp_path: Path) -> None:
+    # covers: spec 0004 AC-14 (verify keeps its stderr after the move to print_failed_notice)
+    fakes.extract = two_claims()
+    fakes.verify = per_claim_responder({BORN: [answer(), answer("REFUTED"), LLMIncomplete("cap")]}, default=answer())
+    result = runner.invoke(cli.app, ["verify", article(tmp_path)])
+
+    notice = [line for line in result.stderr.splitlines() if not line.startswith("{")]
+    assert notice == [
+        "1 claim(s) failed: too many votes failed to reach a verdict.",
+        "Try raising FACTCHECK_VERIFY__MAX_OUTPUT_TOKENS.",
+    ]

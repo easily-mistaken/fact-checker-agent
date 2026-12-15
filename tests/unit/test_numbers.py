@@ -96,3 +96,38 @@ def test_unknown_numbers_print_normalized() -> None:
         "60 is not in any claim",
         "1200 is not in any claim",
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (".5", d()),
+        ("3rd", d()),
+        ("x_1", d()),
+        ("1_000", d()),
+        ("TWENTY", d("20")),
+        ("Zero", d("0")),
+        ("twentyone", d()),
+        ("1,867,000", d("1867000")),
+        ("12,34", d("12", "34")),
+        ("", d()),
+    ],
+)
+def test_numbers_in_edges(text: str, expected: set[Decimal]) -> None:
+    # covers: AC-5 (boundaries: a leading dot, suffixes, underscores, word case, comma grouping)
+    assert numbers_in(text) == expected
+
+
+@pytest.mark.parametrize("commentary", ["Born in 1867, she claimed a prize.", "The 1867 claimant held up."])
+def test_claim_like_words_are_not_a_count(commentary: str) -> None:
+    # covers: AC-6 (only the words claim and claims)
+    assert commentary_problems(commentary, CLAIMS) == []
+
+
+def test_count_phrase_is_reported_once_even_when_repeated() -> None:
+    problems = commentary_problems("Two claims failed and two claims held.", CLAIMS)
+    assert problems.count("commentary states a claim count") == 1
+
+
+def test_no_claims_allows_no_numbers() -> None:
+    assert commentary_problems("It happened in 1867.", []) == ["1867 is not in any claim"]

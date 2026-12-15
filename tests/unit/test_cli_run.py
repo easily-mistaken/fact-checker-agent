@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 from verify_support import answer, per_claim_responder
 
 import factcheck.cli as cli
-from factcheck.config import Settings
+from factcheck.config import ConfigError, Settings
 from factcheck.llm.client import LLMBadOutput, LLMError, LLMIncomplete, LLMRequestError, LLMTimeout
 from factcheck.llm.fake import FakeLLMClient, Outcome, Responder, fake_result
 from factcheck.models import ClaimList, ExtractedClaim, Report, SynthAnswer
@@ -223,3 +223,80 @@ def test_stdin_dash_works(fakes: RunFactory) -> None:
     result = runner.invoke(cli.app, ["run", "--json", "-"], input=ARTICLE)
     assert result.exit_code == 0
     assert json.loads(result.stdout)["report"]["source"] == "llm"
+
+
+def test_markup_in_the_summary_prints_literally(fakes: RunFactory, tmp_path: Path) -> None:
+    # covers: AC-12 (the summary is printed as Text, never as Rich markup)
+    two_claims(fakes)
+    fakes.synth = [synth("The [bold]1843[/bold] date matters.")]
+    result = runner.invoke(cli.app, ["run", article(tmp_path)])
+    assert result.exit_code == 0
+    assert "[bold]1843[/bold]" in result.stdout
+
+
+def test_zero_claims_json_holds_the_template_report(fakes: RunFactory, tmp_path: Path) -> None:
+    # covers: AC-2, AC-13 (a template report still has a null report_error)
+    result = runner.invoke(cli.app, ["run", "--json", article(tmp_path)])
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert (payload["report"]["source"], payload["report"]["attempts"], payload["report_error"]) == (
+        "template",
+        0,
+        None,
+    )
+
+
+def test_verify_request_error_exits_1_with_no_table_and_no_synth_call(fakes: RunFactory, tmp_path: Path) -> None:
+    # covers: AC-11 (a verify LLMError propagates, as in `factcheck verify`)
+    two_claims(fakes)
+    fakes.verify = per_claim_responder({}, default=LLMRequestError("unknown model"))
+    result = runner.invoke(cli.app, ["run", article(tmp_path)])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "LLMRequestError: unknown model" in result.stderr
+    assert (fakes.calls("synth@v1"), fakes.closed) == (0, 1)
+
+
+def test_synth_error_still_closes_the_one_client(fakes: RunFactory, tmp_path: Path) -> None:
+    # covers: AC-11 (one client, one aclose in finally)
+    two_claims(fakes)
+    fakes.synth = [LLMTimeout("slow")]
+    result = runner.invoke(cli.app, ["run", article(tmp_path)])
+    assert result.exit_code == 1
+    assert (len(fakes.built), fakes.closed) == (1, 1)
+
+
+def test_empty_article_exits_2_with_no_client(fakes: RunFactory, tmp_path: Path) -> None:
+    # covers: AC-11 (ArticleInputError exits 2)
+    path = tmp_path / "empty.md"
+    path.write_text("   \n", encoding="utf-8")
+    result = runner.invoke(cli.app, ["run", str(path)])
+    assert result.exit_code == 2
+    assert fakes.calls("extract@v1") == 0
+
+
+def test_missing_api_key_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # covers: AC-11 (ConfigError exits 2)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FACTCHECK_LOG_FORMAT", "json")
+
+    def no_key(settings: Settings) -> FakeLLMClient:
+        raise ConfigError("OPENAI_API_KEY is not set.")
+
+    monkeypatch.setattr(cli, "build_llm_client", no_key)
+    result = runner.invoke(cli.app, ["run", article(tmp_path)])
+    assert result.exit_code == 2
+    assert "OPENAI_API_KEY is not set." in result.stderr
+
+
+def test_unlocked_synth_prompt_exits_2_before_extract(
+    fakes: RunFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # covers: AC-11 (the up front check also refuses an unlocked prompt)
+    monkeypatch.setenv("FACTCHECK_ALLOW_UNLOCKED_PROMPTS", "false")
+    real = cli.registry.load_lock()
+    monkeypatch.setattr(cli.registry, "load_lock", lambda: {"verify@v1": real["verify@v1"]})
+    result = runner.invoke(cli.app, ["run", article(tmp_path)])
+    assert result.exit_code == 2
+    assert "synth@v1 has no lock entry" in result.stderr
+    assert fakes.built == []
