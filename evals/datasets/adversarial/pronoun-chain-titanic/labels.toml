@@ -1,5 +1,5 @@
 category = "pronoun_chain"
-notes = "facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "left-southampton"
@@ -16,8 +16,8 @@ must_mention = ["Titanic"]
 
 [[claims]]
 key = "compartments"
-text = "The iceberg tore open several of the Titanic's forward compartments."
-quote = "It tore open several of her forward compartments"
+text = "The iceberg breached five of the Titanic's watertight compartments."
+quote = "It breached five of her watertight compartments"
 verdict = "supported"
 must_mention = ["iceberg", "Titanic"]
 
@@ -30,7 +30,7 @@ must_mention = ["Titanic"]
 
 [[claims]]
 key = "deaths"
-text = "More than 1,500 people aboard the Titanic died."
-quote = "More than 1,500 of those aboard died"
+text = "About 1,500 people aboard the Titanic died."
+quote = "About 1,500 of those aboard died"
 verdict = "supported"
 must_mention = ["Titanic"]

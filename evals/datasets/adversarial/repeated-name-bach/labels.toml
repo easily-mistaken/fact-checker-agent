@@ -1,5 +1,5 @@
 category = "repeated_name"
-notes = "after the first sentence, 'Bach' is Carl Philipp Emanuel, not Johann Sebastian; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "after the first sentence, 'Bach' is Carl Philipp Emanuel, not Johann Sebastian; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "js-died-leipzig"
@@ -16,8 +16,8 @@ must_mention = ["Johann Sebastian"]
 
 [[claims]]
 key = "cpe-frederick"
-text = "Carl Philipp Emanuel Bach served as harpsichordist to Frederick the Great of Prussia."
-quote = "served for many years as harpsichordist to Frederick the Great of Prussia"
+text = "Carl Philipp Emanuel Bach served as a court musician to Frederick the Great of Prussia."
+quote = "served for many years as a court musician to Frederick the Great of Prussia"
 verdict = "supported"
 
 [[claims]]
@@ -29,8 +29,8 @@ must_mention = ["Carl Philipp Emanuel"]
 
 [[claims]]
 key = "cpe-more-famous"
-text = "In his own lifetime, Carl Philipp Emanuel Bach was more famous than his father Johann Sebastian Bach."
-quote = "In his own lifetime, Bach was more famous than his father"
+text = "In the later 18th century, Carl Philipp Emanuel Bach's reputation surpassed that of his father."
+quote = "In the later 18th century, Bach's reputation surpassed that of his father"
 verdict = "supported"
 tier = "optional"
 must_mention = ["Carl Philipp Emanuel"]

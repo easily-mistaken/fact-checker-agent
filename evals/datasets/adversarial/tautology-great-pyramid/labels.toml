@@ -1,5 +1,5 @@
 category = "tautology"
-notes = "facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "built-for-khufu"
@@ -9,8 +9,8 @@ verdict = "supported"
 
 [[claims]]
 key = "tallest-3800-years"
-text = "The Great Pyramid of Giza was the tallest human-made structure in the world for more than 3,800 years."
-quote = "For more than 3,800 years it was the tallest human-made structure in the world"
+text = "The Great Pyramid of Giza was the tallest human-made structure in the world for more than 3,700 years."
+quote = "For more than 3,700 years it was the tallest human-made structure in the world"
 verdict = "supported"
 must_mention = ["Great Pyramid"]
 

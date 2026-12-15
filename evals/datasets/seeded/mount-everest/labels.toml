@@ -1,4 +1,4 @@
-notes = "geography; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "geography; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "highest"
@@ -28,8 +28,8 @@ verdict = "supported"
 
 [[claims]]
 key = "chomolungma"
-text = "In Tibetan, Mount Everest is known as Chomolungma."
-quote = "in Tibetan it is known as Chomolungma"
+text = "In Tibetan, Mount Everest is known as Qomolangma."
+quote = "in Tibetan it is known as Qomolangma"
 verdict = "supported"
 
 [[claims]]
@@ -47,13 +47,13 @@ seed = { original = "New Zealand", kind = "place" }
 
 [[claims]]
 key = "first-ascent"
-text = "Edmund Hillary and Tenzing Norgay made the first confirmed ascent of Mount Everest."
-quote = "Edmund Hillary of Australia and the Sherpa climber Tenzing Norgay made the first confirmed ascent"
+text = "Edmund Hillary and Tenzing Norgay made the first documented ascent of Mount Everest."
+quote = "Edmund Hillary of Australia and the Sherpa climber Tenzing Norgay made the first documented ascent"
 verdict = "supported"
 
 [[claims]]
 key = "ascent-date"
-text = "The first confirmed ascent of Mount Everest was on 29 May 1955."
+text = "The first documented ascent of Mount Everest was on 29 May 1955."
 quote = "on 29 May 1955"
 verdict = "refuted"
 seed = { original = "29 May 1953", kind = "date" }

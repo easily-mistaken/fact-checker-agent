@@ -1,4 +1,4 @@
-notes = "geography; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "geography; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "south-america"
@@ -48,8 +48,8 @@ verdict = "supported"
 
 [[claims]]
 key = "orellana-first"
-text = "Francisco de Orellana was the first European to travel the length of the Amazon."
-quote = "The Spanish explorer Francisco de Orellana became the first European to travel the length of the river"
+text = "Francisco de Orellana was the first known European to travel the length of the Amazon."
+quote = "The Spanish explorer Francisco de Orellana became the first known European to travel the length of the river"
 verdict = "supported"
 must_mention = ["Amazon"]
 

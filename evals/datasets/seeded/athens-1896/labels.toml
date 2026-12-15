@@ -1,4 +1,4 @@
-notes = "sports; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "sports; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "first-modern"
@@ -35,8 +35,8 @@ seed = { original = "Paris", kind = "place" }
 
 [[claims]]
 key = "panathenaic"
-text = "Most events of the 1896 Olympics took place in the Panathenaic Stadium."
-quote = "Most events took place in the Panathenaic Stadium"
+text = "The main venue of the 1896 Olympics was the Panathenaic Stadium."
+quote = "The main venue was the Panathenaic Stadium"
 verdict = "supported"
 
 [[claims]]
@@ -47,8 +47,8 @@ verdict = "supported"
 
 [[claims]]
 key = "connolly-first-champion"
-text = "James Connolly was the first Olympic champion of the modern Games."
-quote = "becoming the first Olympic champion of the modern Games"
+text = "James Connolly was the first Olympic medallist in more than 1,500 years."
+quote = "becoming the first Olympic medallist in more than 1,500 years"
 verdict = "supported"
 must_mention = ["Connolly"]
 

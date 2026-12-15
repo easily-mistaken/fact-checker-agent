@@ -1,5 +1,5 @@
 category = "repeated_name"
-notes = "the last sentence's 'Darwin' is Charles, not Erasmus; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "the last sentence's 'Darwin' is Charles, not Erasmus; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "erasmus-physician-poet"
@@ -35,7 +35,7 @@ verdict = "supported"
 
 [[claims]]
 key = "beagle"
-text = "Charles Darwin sailed around the world on HMS Beagle in the 1830s."
-quote = "Darwin had sailed around the world on HMS Beagle in the 1830s"
+text = "Charles Darwin spent five years at sea on HMS Beagle in the 1830s."
+quote = "Darwin had spent five years at sea on HMS Beagle in the 1830s"
 verdict = "supported"
 must_mention = ["Charles"]

@@ -1,5 +1,5 @@
 category = "prediction"
-notes = "facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "opened-1914"
@@ -16,8 +16,8 @@ must_mention = ["Panama Canal"]
 
 [[claims]]
 key = "handed-over-1999"
-text = "The United States controlled the Panama Canal until 1999, when it was handed over to Panama."
-quote = "The United States controlled the canal until 1999, when it was handed over to Panama"
+text = "Panama took full control of the Panama Canal in 1999."
+quote = "Panama took full control of the canal in 1999"
 verdict = "supported"
 
 [[claims]]

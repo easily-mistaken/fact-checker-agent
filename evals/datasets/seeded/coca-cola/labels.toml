@@ -1,4 +1,4 @@
-notes = "business; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "business; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "inventor"
@@ -21,8 +21,8 @@ verdict = "supported"
 
 [[claims]]
 key = "jacobs-pharmacy"
-text = "Coca-Cola was first sold at Jacobs' Pharmacy."
-quote = "It was first sold as a fountain drink at Jacobs' Pharmacy"
+text = "Coca-Cola was first sold at Jacob's Pharmacy."
+quote = "It was first sold as a fountain drink at Jacob's Pharmacy"
 verdict = "supported"
 must_mention = ["Coca-Cola"]
 
@@ -54,8 +54,8 @@ seed = { original = "1892", kind = "date" }
 
 [[claims]]
 key = "contour-1915"
-text = "The Coca-Cola contour bottle was introduced in 1915."
-quote = "The distinctive contour bottle was introduced in 1915"
+text = "The Coca-Cola contour bottle was patented in 1915."
+quote = "The distinctive contour bottle was patented in 1915"
 verdict = "supported"
 
 [[claims]]

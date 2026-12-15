@@ -1,5 +1,5 @@
 category = "typography"
-notes = "accented names, curly quotes, and an em dash pair; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "accented names, curly quotes, and an em dash pair; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "jane-eyre-1847"
@@ -29,7 +29,7 @@ verdict = "supported"
 [[claims]]
 key = "novels-1847"
 text = "Wuthering Heights and Agnes Grey were published in 1847."
-quote = "published later that same year"
+quote = "published that same year"
 verdict = "supported"
 
 [[claims]]

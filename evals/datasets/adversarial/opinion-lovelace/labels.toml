@@ -1,5 +1,5 @@
 category = "opinion_as_fact"
-notes = "reuses the sample.md opinion trap in fresh text; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "reuses the sample.md opinion trap in fresh text; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "born-london"

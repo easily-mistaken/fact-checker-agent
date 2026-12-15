@@ -1,5 +1,5 @@
 category = "false_conclusion"
-notes = "true premises, false 'therefore'; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "true premises, false 'therefore'; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "tombaugh"

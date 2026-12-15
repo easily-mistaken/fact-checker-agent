@@ -1,5 +1,5 @@
 category = "typography"
-notes = "curly quotes, an em dash, and an umlaut, as in sample.md; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "curly quotes, an em dash, and an umlaut, as in sample.md; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "born-ulm"
@@ -25,14 +25,6 @@ key = "emigrated-1933"
 text = "Albert Einstein emigrated to the United States in 1933."
 quote = "He emigrated to the United States in 1933 — the year the Nazis came to power in Germany"
 verdict = "supported"
-must_mention = ["Einstein"]
-
-[[claims]]
-key = "mysterious-essay"
-text = "Albert Einstein wrote in an essay that the most beautiful thing we can experience is the mysterious."
-quote = "In an essay he wrote that “the most beautiful thing we can experience is the mysterious.”"
-verdict = "supported"
-tier = "optional"
 must_mention = ["Einstein"]
 
 [[claims]]

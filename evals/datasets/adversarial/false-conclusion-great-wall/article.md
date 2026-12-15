@@ -1,1 +1,1 @@
-The Great Wall of China was built over many centuries by successive Chinese dynasties. Much of the wall that survives today was built during the Ming dynasty. The wall stretches for thousands of kilometres across northern China. So it is easily visible to the naked eye from the Moon.
+The Great Wall of China was built over many centuries by successive Chinese dynasties. Its best known sections were built during the Ming dynasty. The wall stretches for thousands of kilometres across northern China. So it is easily visible to the naked eye from the Moon.

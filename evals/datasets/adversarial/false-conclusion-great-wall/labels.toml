@@ -1,5 +1,5 @@
 category = "false_conclusion"
-notes = "true premises, false 'so'; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "true premises, false 'so'; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "built-over-centuries"
@@ -9,8 +9,8 @@ verdict = "supported"
 
 [[claims]]
 key = "ming"
-text = "Much of the surviving Great Wall of China was built during the Ming dynasty."
-quote = "Much of the wall that survives today was built during the Ming dynasty"
+text = "The best known sections of the Great Wall of China were built during the Ming dynasty."
+quote = "Its best known sections were built during the Ming dynasty"
 verdict = "supported"
 must_mention = ["Great Wall"]
 

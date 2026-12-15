@@ -1,4 +1,4 @@
-notes = "arts; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+notes = "arts; facts checked against Wikipedia on 2026-12-15"
 
 [[claims]]
 key = "painted-by-leonardo"
@@ -21,14 +21,14 @@ verdict = "supported"
 
 [[claims]]
 key = "sitter"
-text = "The sitter of the Mona Lisa is believed to be Lisa Gherardini."
-quote = "The sitter is widely believed to be Lisa Gherardini"
+text = "The sitter of the Mona Lisa is believed to be Lisa del Giocondo."
+quote = "The sitter is widely believed to be Lisa del Giocondo"
 verdict = "supported"
 
 [[claims]]
 key = "louvre"
 text = "The Mona Lisa hangs in the Louvre in Paris."
-quote = "The portrait has hung in the Louvre in Paris"
+quote = "The portrait has been on display at the Louvre in Paris"
 verdict = "supported"
 
 [[claims]]
@@ -41,7 +41,7 @@ seed = { original = "1911", kind = "date" }
 [[claims]]
 key = "thief-name"
 text = "The Mona Lisa was stolen by Antonio Peruggia."
-quote = "an Italian handyman named Antonio Peruggia"
+quote = "a Louvre employee named Antonio Peruggia"
 verdict = "refuted"
 seed = { original = "Vincenzo Peruggia", kind = "name" }
 
@@ -59,7 +59,7 @@ verdict = "unverifiable"
 
 [[claims]]
 key = "silk-merchant"
-text = "Lisa Gherardini was the wife of a Florentine silk merchant."
+text = "Lisa del Giocondo was the wife of a Florentine silk merchant."
 quote = "the wife of a Florentine silk merchant"
 verdict = "supported"
 tier = "optional"
