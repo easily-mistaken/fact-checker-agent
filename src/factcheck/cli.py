@@ -4,6 +4,7 @@ Exit codes: 0 success, 1 run or LLM failure, 2 bad input or config.
 """
 
 import asyncio
+import json
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -19,9 +20,10 @@ from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_se
 from factcheck.llm import build_llm_client
 from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMResult
 from factcheck.logging import configure_logging
-from factcheck.models import Claim, ExtractionResult, PingResult
+from factcheck.models import Claim, ClaimVerdict, ExtractionResult, PingResult, VerificationResult
 from factcheck.pipeline.extract import ArticleInputError, extract_claims
-from factcheck.prompts.registry import PromptError, registry
+from factcheck.pipeline.verify import verify_claims
+from factcheck.prompts.registry import PromptError, registry, render
 
 app = typer.Typer(no_args_is_help=True, help="Fact check articles with LLM voting.")
 prompts_app = typer.Typer(no_args_is_help=True, help="Manage versioned prompt files.")
@@ -181,6 +183,10 @@ def extraction_table(result: ExtractionResult) -> Table:
     return table
 
 
+def print_no_claims_notice() -> None:
+    err.print(Text("No claims found: the model returned none, or every item was dropped."), style="yellow")
+
+
 @app.command()
 def extract(
     source: str = typer.Argument(..., metavar="PATH|-", help="Article file, or - to read stdin."),
@@ -213,12 +219,125 @@ def extract(
         raise typer.Exit(1) from exc
 
     if "no_claims" in result.flags:
-        err.print(Text("No claims found: the model returned none, or every item was dropped."), style="yellow")
+        print_no_claims_notice()
     if json_out:
         typer.echo(result.model_dump_json(indent=2))
         return
     out.print(extraction_table(result))
     out.print(Text(extraction_footer(result)))
+
+
+JUSTIFICATION_WIDTH = 80
+
+
+def confidence_label(verdict: ClaimVerdict, k: int) -> str:
+    """`high 3/3`, `medium 2/3`, `low 1/3`, or `n/a` for a failed claim."""
+    if verdict.confidence is None or verdict.agreement is None:
+        return "n/a"
+    return f"{verdict.confidence} {round(verdict.agreement * k)}/{k}"
+
+
+def votes_label(verdict: ClaimVerdict) -> str:
+    c = verdict.counts
+    return f"S{c.supported} R{c.refuted} U{c.unverifiable} F{c.failed}"
+
+
+def justification_label(verdict: ClaimVerdict) -> str:
+    """The justification, or for a failed claim the error types of its failed votes (display only)."""
+    if verdict.status == "failed":
+        return "; ".join(sorted({v.error_type for v in verdict.votes if v.error_type is not None}))
+    return truncate(" ".join((verdict.justification or "").split()), JUSTIFICATION_WIDTH)
+
+
+def verification_table(extraction: ExtractionResult, verification: VerificationResult) -> Table:
+    table = Table(title=f"verdicts ({verification.prompt_id})")
+    for column in ("#", "claim", "verdict", "confidence", "votes", "justification"):
+        table.add_column(column, overflow="fold")
+    texts = {c.id: (c.idx, c.text) for c in extraction.claims}
+    for v in verification.verdicts:
+        idx, text = texts[v.claim_id]
+        table.add_row(
+            Text(str(idx)),
+            Text(text),
+            Text(v.verdict if v.status == "verified" and v.verdict else "failed"),
+            Text(confidence_label(v, verification.k)),
+            Text(votes_label(v)),
+            Text(justification_label(v)),
+        )
+    return table
+
+
+def verification_footer(extraction: ExtractionResult, verification: VerificationResult) -> str:
+    t = verification.totals
+    snapshots = sorted({vote.model for v in verification.verdicts for vote in v.votes if vote.status == "ok"})
+    return "\n".join(
+        [
+            f"{len(verification.verdicts)} claims · supported {t.supported} · refuted {t.refuted}"
+            f" · unverifiable {t.unverifiable} · failed {t.failed} · k {verification.k}",
+            f"models {extraction.model}; {', '.join(snapshots) or 'none'}"
+            f" · prompts {extraction.prompt_id}, {verification.prompt_id}",
+            f"tokens in/out {extraction.tokens_in + verification.tokens_in}"
+            f"/{extraction.tokens_out + verification.tokens_out}"
+            f" · latency {extraction.latency_ms + verification.latency_ms} ms",
+        ]
+    )
+
+
+@app.command()
+def verify(
+    source: str = typer.Argument(..., metavar="PATH|-", help="Article file, or - to read stdin."),
+    json_out: bool = typer.Option(False, "--json", help="Print only the extraction and verification JSON."),
+) -> None:
+    """Extract the article's claims, verify each with k votes, and show verdicts with their votes."""
+    settings = _settings()
+    try:
+        text = read_article(source)
+    except (OSError, UnicodeDecodeError) as exc:
+        err.print(Text(f"Cannot read the article from {source}: {exc}"), style="red")
+        raise typer.Exit(2) from exc
+
+    async def go() -> tuple[ExtractionResult, VerificationResult]:
+        # Check the verify prompt first, so a missing or unlocked one costs no extract call.
+        render(settings.prompt_id("verify"), allow_unlocked=settings.allow_unlocked_prompts, claim_text="x")
+        client = build_llm_client(settings)
+        try:
+            extraction = await extract_claims(text, client=client, settings=settings)
+            verification = await verify_claims(
+                extraction.article_id, extraction.claims, client=client, settings=settings
+            )
+            return extraction, verification
+        finally:
+            await client.aclose()
+
+    try:
+        extraction, verification = asyncio.run(go())
+    except (ArticleInputError, ConfigError, PromptError) as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    except LLMError as exc:
+        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
+        if isinstance(exc, LLMIncomplete):
+            err.print(Text("The output hit its token cap. Try raising FACTCHECK_EXTRACT__MAX_OUTPUT_TOKENS."))
+        raise typer.Exit(1) from exc
+
+    if "no_claims" in extraction.flags:
+        print_no_claims_notice()
+    if json_out:
+        payload = {
+            "extraction": extraction.model_dump(mode="json"),
+            "verification": verification.model_dump(mode="json"),
+        }
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        out.print(verification_table(extraction, verification))
+        out.print(Text(verification_footer(extraction, verification)))
+
+    failed = verification.totals.failed
+    if failed:
+        err.print(Text(f"{failed} claim(s) failed: too many votes failed to reach a verdict."), style="red")
+        if any(v.error_type == "LLMIncomplete" for cv in verification.verdicts for v in cv.votes):
+            err.print(Text("Try raising FACTCHECK_VERIFY__MAX_OUTPUT_TOKENS."))
+        raise typer.Exit(1)
 
 
 @prompts_app.command("lock")

@@ -1,0 +1,11 @@
+[
+  {"text": "Water boils at 100 degrees Celsius at standard sea level atmospheric pressure.", "expected": "supported"},
+  {"text": "The Eiffel Tower is located in Paris, France.", "expected": "supported"},
+  {"text": "William Shakespeare wrote the play Hamlet.", "expected": "supported"},
+  {"text": "The Great Wall of China is located in Brazil.", "expected": "refuted"},
+  {"text": "The chemical symbol for gold is Fe.", "expected": "refuted"},
+  {"text": "Neil Armstrong was the first person to walk on Mars.", "expected": "refuted"},
+  {"text": "Maria Hoffmann of Lindenweg 12, Bielefeld, ate porridge for breakfast on 3 March 2019.", "expected": "unverifiable"},
+  {"text": "A farmer named Tomas Varga from Szeged kept a private diary of exactly 412 pages.", "expected": "unverifiable"},
+  {"text": "A software engineer named Priya Raman from Pune owned a blue umbrella in 2015.", "expected": "unverifiable"}
+]
