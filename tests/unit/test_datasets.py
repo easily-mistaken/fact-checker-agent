@@ -15,6 +15,7 @@ from evals_support import (
     write_item,
     write_set,
 )
+from pydantic import ValidationError
 
 from factcheck.evals.datasets import (
     DatasetInvalid,
@@ -22,6 +23,7 @@ from factcheck.evals.datasets import (
     fingerprint_of,
     load_dataset,
     lock_new,
+    lock_problems,
     read_lock,
 )
 from factcheck.pipeline.extract import article_id_for, normalize_line_endings
@@ -502,3 +504,69 @@ def test_missing_datasets_folder(tmp_path: Path) -> None:
     assert datasets == []
     assert str((tmp_path / "nope").resolve()) in problems[0]
     assert "FACTCHECK_EVALS__DATASETS_DIR" in problems[0]
+
+
+# Public API for #7 (AC-8, AC-10, AC-11, AC-13)
+
+
+def test_long_quote_is_cut_to_60_characters_in_the_problem(tmp_path: Path) -> None:
+    # covers: AC-4
+    quote = "Marie Curie spent every summer of her life in a small cottage by the sea."
+    write_set(tmp_path)
+    write_item(
+        tmp_path,
+        labels=labels_with(
+            f'[[claims]]\nkey = "long"\ntext = "Curie had a cottage."\nquote = "{quote}"\nverdict = "supported"\n'
+        ),
+    )
+    expected = f'seeded/curie: claim long: quote "{quote[:59]}…" occurs 0 times in the article (needs exactly 1)'
+    assert expected in problems_of(tmp_path)
+
+
+def test_error_types_share_one_base_and_are_exported() -> None:
+    # covers: AC-8
+    import factcheck.evals as evals
+
+    assert issubclass(evals.DatasetInvalid, evals.DatasetError)
+    assert issubclass(evals.DatasetLockMismatch, evals.DatasetError)
+    assert evals.DatasetInvalid(["a", "b"]).problems == ["a", "b"]
+
+
+def test_loaded_models_are_frozen(tmp_path: Path) -> None:
+    # covers: AC-11
+    d = load_dataset(seeded_root(tmp_path), "seeded")
+    item = d.items[0]
+    assert isinstance(d.items, tuple)
+    assert isinstance(item.claims, tuple)
+    assert isinstance(item.traps, tuple)
+    with pytest.raises(ValidationError):
+        d.version = 2
+    with pytest.raises(ValidationError):
+        item.claims[0].span_start = 0
+
+
+def test_lock_file_is_sorted_with_two_space_indent(tmp_path: Path) -> None:
+    # covers: AC-10, AC-13
+    seeded_root(tmp_path)
+    adversarial_root(tmp_path)
+    lock_new(tmp_path)
+    text = (tmp_path / "lock.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert list(data) == ["adversarial@v1", "seeded@v1"]
+    assert list(data["seeded@v1"]) == ["fingerprint", "items"]
+    assert text == json.dumps(data, indent=2, sort_keys=True) + "\n"
+
+
+def test_load_trusts_the_lock_entry_and_lock_problems_finds_the_change(tmp_path: Path) -> None:
+    # covers: AC-10, AC-11 (the check #7 must run before it trusts lock_state)
+    seeded_root(tmp_path)
+    lock_new(tmp_path)
+    lock, _ = read_lock(tmp_path)
+    assert lock_problems(load_dataset(tmp_path, "seeded"), lock, tmp_path) == []
+
+    labels = tmp_path / "seeded" / "curie" / "labels.toml"
+    labels.write_text(labels.read_text(encoding="utf-8") + "# edit\n", encoding="utf-8")
+    changed = load_dataset(tmp_path, "seeded")
+    assert changed.lock_state == "locked"
+    [problem] = lock_problems(changed, lock, tmp_path)
+    assert problem.startswith("seeded@v1 changed after it was locked (items changed: curie)")

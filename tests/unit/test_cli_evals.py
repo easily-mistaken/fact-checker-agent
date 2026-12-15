@@ -111,3 +111,15 @@ def test_lock_one_set_and_write_failure(root: Path, monkeypatch: pytest.MonkeyPa
     failed = runner.invoke(app, ["evals", "lock"])
     assert failed.exit_code == 1
     assert "read only disk" in failed.stderr
+
+
+def test_bad_lock_json_is_one_stderr_line_and_locks_nothing(root: Path) -> None:
+    # covers: AC-1b, AC-12, AC-13 (regression: the Pydantic error used to span three lines)
+    seeded_root(root)
+    (root / "lock.json").write_text("{not json", encoding="utf-8")
+    for command in ("lock", "check"):
+        result = runner.invoke(app, ["evals", command])
+        assert result.exit_code == 2
+        assert result.stderr.splitlines() == ["lock.json: Invalid JSON: key must be a string at line 1 column 2"]
+    assert "seeded@v1 · 1 items · 4 claims · labelled 2026-12-15 · unlocked" in result.stdout
+    assert (root / "lock.json").read_text(encoding="utf-8") == "{not json"

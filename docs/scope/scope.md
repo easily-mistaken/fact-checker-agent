@@ -103,7 +103,7 @@ spec [0005](../specs/0005-eval-datasets/index.md) · code in `src/factcheck/eval
   - [x] Labelling guide, then 12 seeded items locked as `seeded@v1` (AC-17, AC-19)
   - [x] 16 adversarial items locked as `adversarial@v1`, plus the real data CI test (AC-16, AC-18)
 - [x] Verify it: `/check verify eval datasets`
-- [ ] Test it: `/test eval datasets`
+- [x] Test it: `/test eval datasets`
 
 ### 7. Eval harness & scoring · needs a decision
 One command scores extraction and verification on the datasets, and stores scores with prompt versions and model IDs. Matching extracted claims against expected claims is the real decision here.

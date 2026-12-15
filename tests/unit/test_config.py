@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -125,3 +127,10 @@ def test_extract_env_override_keeps_the_other_extract_defaults(monkeypatch: pyte
     e = make().extract
     assert e.fuzzy_min_score == 85.5
     assert (e.model, e.max_article_chars, e.fuzzy_min_quote_chars) == ("gpt-6.2-sol", 50_000, 20)
+
+
+def test_evals_datasets_dir_default_and_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    # covers: AC-14
+    assert make().evals.datasets_dir == Path("evals/datasets")
+    monkeypatch.setenv("FACTCHECK_EVALS__DATASETS_DIR", "/tmp/sets")
+    assert make().evals.datasets_dir == Path("/tmp/sets")
