@@ -102,7 +102,7 @@ spec [0005](../specs/0005-eval-datasets/index.md) · code in `src/factcheck/eval
   - [x] Hash lock and `factcheck evals lock` (AC-9, AC-10, AC-13)
   - [x] Labelling guide, then 12 seeded items locked as `seeded@v1` (AC-17, AC-19)
   - [x] 16 adversarial items locked as `adversarial@v1`, plus the real data CI test (AC-16, AC-18)
-- [ ] Verify it: `/check verify eval datasets`
+- [x] Verify it: `/check verify eval datasets`
 - [ ] Test it: `/test eval datasets`
 
 ### 7. Eval harness & scoring · needs a decision
