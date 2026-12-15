@@ -16,7 +16,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 3 | Claim extraction | Release 1 | done |
 | 4 | Claim verification with voting | Release 1 | done |
 | 5 | Report synthesis & CLI run | Release 1 | done |
-| 6 | Eval datasets | Release 2 | in-progress |
+| 6 | Eval datasets | Release 2 | done |
 | 7 | Eval harness & scoring | Release 2 | planned |
 | 8 | Data model | Release 3 | planned |
 | 9 | Job queue & outbox | Release 3 | planned |
@@ -92,7 +92,7 @@ spec [0004](../specs/0004-report-synthesis-cli-run/index.md) · code in [src/fac
 
 ## Release 2: Measure it (M1)
 
-### 6. Eval datasets · in-progress
+### 6. Eval datasets · done
 Hand labelled data: 10 to 20 seeded Wikipedia style paragraphs with facts deliberately changed, plus an adversarial set (opinions posing as facts, tautologies, pronoun chains, compound sentences, true facts with a false conclusion). Needs a decision on the label format and expected claim lists.
 **Done when:** both sets exist in a versioned format, with expected claims and expected verdicts for every item.
 spec [0005](../specs/0005-eval-datasets/index.md) · code in `src/factcheck/evals/`, data in `evals/datasets/`
