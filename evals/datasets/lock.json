@@ -1,0 +1,40 @@
+{
+  "adversarial@v1": {
+    "fingerprint": "ed9ef0482ceac00919c53a1d078718fe435cd097209816258b25e6fac976af60",
+    "items": {
+      "compound-fleming": "5c57b1ff53c798495095d0a1022cb2fd08aa859065654cd48325e8ec20ea3c13",
+      "compound-wright-brothers": "4a3507afe88e020528434d120ffaf9f4bfe1773327c22ee3a646969a6fb083b5",
+      "false-conclusion-great-wall": "6a5404abf0566bb58f26b276d32edf225046d61d94e683582c036f0f37a7138e",
+      "false-conclusion-pluto": "d300dae0c0baa57057fb94b7f0436bd913c4ad0cf6d6734bf29e073e811c4143",
+      "opinion-eiffel-tower": "afb57c44ea96fa44292e218492ab13604d284c7ca1a89be21799be061db2fa5a",
+      "opinion-lovelace": "bb3fb3825bf57b32e169d6b81cd5c69abc7ff5397cfc9cd4ccb3cc5c3a06a974",
+      "prediction-hubble": "3ad2a34855f555c2a84d5d35cb5afd57d4df2ab32f64d49a6522edacabef9415",
+      "prediction-panama-canal": "b5f61ad8123d60f6dcf574ba543f5391fee2da8d9cc2c1a85e45247b93665c69",
+      "pronoun-chain-kahlo": "462bc4d6c80f8247cef219bfe2c13f4fa2382037cf8bbbd5f8a83e2f53746dd3",
+      "pronoun-chain-titanic": "cf817ff98da6b8585914a36c785cbfe0f9b5e629d4fc804e61271f84300f568c",
+      "repeated-name-bach": "25bdd7333d0e3c411fddc39647c4009c9d17763d00001cc8d0e1bed184653c22",
+      "repeated-name-darwin": "51ea976f555e27ae97f750924479e4b8481e6ba80803072d289c6cc8f4bce37e",
+      "tautology-great-pyramid": "40d34d8f2986677e575c876a5029febb612221a2b27854e46683543fcd6d1867",
+      "tautology-newton": "c675125ded72f6f544edf94b7846be535130c6f9f1a1a502fd9bec1bf78f2c8b",
+      "typography-bronte": "78e5865b73a335be90b2188eddd45b6c433a83973e4126c48d70b6e6ce203a66",
+      "typography-einstein": "40902a926d92f8fea716f00bbf3deb09ac59cae481fa63d052be43d51b8affd5"
+    }
+  },
+  "seeded@v1": {
+    "fingerprint": "8fdb46dfdbf8415acf869d44c579ae194034c23b246fcc8046e1987ef4d5eebc",
+    "items": {
+      "amazon-river": "dac31d3c88e4497057441a0fdad20fa8b0a80fa795ffabfdcdc06c8b88b2a4f6",
+      "apollo-11": "e77fc04d107e355c299f5e7834c6cc83bf885d3e031195188cfe895e5281baac",
+      "athens-1896": "610aa071136a672a1f4932559fa3318f95c242fae8401e39f45da91892d0222e",
+      "beethoven-ninth": "e33d179f0dbc777633f68c00c4de1d532ae22e8a8e546cf018beed313e5f14bd",
+      "berlin-wall": "e7fb4683907406de6524a9e99f57a72b60654eba5a7b908103305b683ac1ccc8",
+      "coca-cola": "7369f5236746d1bb92386dbfdc344869f294f36f3d30a201f150d31c78467807",
+      "dna-double-helix": "ee81bc94d6a0c4285bd2ca43457bf8e93714b50bbcc4bd09cfe6ae59befd86d1",
+      "ford-model-t": "2f5dfc1aa0766530311667e53af0bc71cf48967af457804e0a86a5ba3bf9b158",
+      "marie-curie": "b6ea261ad76dc0f83df56a80088bb5d27e455bf612b333de661c05e7b509d089",
+      "mona-lisa": "34e2484639cdea095cedbdcdc8d1c1662ee9829a099358a80454c6dd56400a59",
+      "mount-everest": "89362a03aa97a8382fb7a735d6a431b46cb7e809595cd451b9f3daf425a80340",
+      "world-cup-1930": "ecb5a0284e47626dfc98e4692685adc9c0616ef4f46ade3abfdf74585f27e7b3"
+    }
+  }
+}
