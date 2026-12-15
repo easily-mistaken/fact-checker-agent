@@ -16,7 +16,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 3 | Claim extraction | Release 1 | done |
 | 4 | Claim verification with voting | Release 1 | done |
 | 5 | Report synthesis & CLI run | Release 1 | done |
-| 6 | Eval datasets | Release 2 | planned |
+| 6 | Eval datasets | Release 2 | in-progress |
 | 7 | Eval harness & scoring | Release 2 | planned |
 | 8 | Data model | Release 3 | planned |
 | 9 | Job queue & outbox | Release 3 | planned |
@@ -92,10 +92,18 @@ spec [0004](../specs/0004-report-synthesis-cli-run/index.md) · code in [src/fac
 
 ## Release 2: Measure it (M1)
 
-### 6. Eval datasets · needs a decision
+### 6. Eval datasets · in-progress
 Hand labelled data: 10 to 20 seeded Wikipedia style paragraphs with facts deliberately changed, plus an adversarial set (opinions posing as facts, tautologies, pronoun chains, compound sentences, true facts with a false conclusion). Needs a decision on the label format and expected claim lists.
 **Done when:** both sets exist in a versioned format, with expected claims and expected verdicts for every item.
-- [ ] Design it (spec): `/architect eval datasets`
+spec [0005](../specs/0005-eval-datasets/index.md)
+- [x] Design it (spec): `/architect eval datasets`
+- [ ] Build it: `/develop eval datasets`
+  - [ ] Loader, label rules, and `factcheck evals check` with one real seeded item (AC-1 to AC-8, AC-11, AC-12, AC-14, AC-15)
+  - [ ] Hash lock and `factcheck evals lock` (AC-9, AC-10, AC-13)
+  - [ ] Labelling guide, then 12 seeded items locked as `seeded@v1` (AC-17, AC-19)
+  - [ ] 16 adversarial items locked as `adversarial@v1`, plus the real data CI test (AC-16, AC-18)
+- [ ] Verify it: `/check verify eval datasets`
+- [ ] Test it: `/test eval datasets`
 
 ### 7. Eval harness & scoring · needs a decision
 One command scores extraction and verification on the datasets, and stores scores with prompt versions and model IDs. Matching extracted claims against expected claims is the real decision here.
