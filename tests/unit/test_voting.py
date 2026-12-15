@@ -97,3 +97,21 @@ def test_wrong_vote_count_or_mixed_claims_raise() -> None:
         tally(
             "claim-0", [ok_vote(0, "supported"), ok_vote(1, "supported", claim_id="other"), ok_vote(2, "supported")], 3
         )
+
+
+def test_exactly_half_is_not_a_majority_for_even_k() -> None:
+    # covers: AC-2 (strict majority: count > k / 2, so 2 of 4 does not win)
+    v = tally("claim-0", votes("supported", "supported", "refuted", "refuted"), 4)
+    assert (v.verdict, v.confidence) == ("unverifiable", "low")
+    assert v.justification == "Votes split: 2 supported, 2 refuted"
+
+
+def test_single_vote_is_a_unanimous_majority() -> None:
+    # covers: AC-2 (k=1 edge)
+    v = tally("claim-0", votes("refuted"), 1)
+    assert (v.verdict, v.confidence, v.agreement) == ("refuted", "high", 1.0)
+
+
+def test_single_failed_vote_is_a_failed_claim() -> None:
+    # covers: AC-4 (k=1 edge)
+    assert tally("claim-0", votes(None), 1).status == "failed"

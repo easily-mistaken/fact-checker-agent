@@ -11,7 +11,7 @@ import factcheck.cli as cli
 from factcheck.config import Settings
 from factcheck.llm.client import LLMError, LLMIncomplete, LLMRequestError, LLMTimeout
 from factcheck.llm.fake import FakeLLMClient, Outcome, Responder, fake_result
-from factcheck.models import ClaimList, ExtractedClaim, ExtractionResult, VerificationResult
+from factcheck.models import ClaimList, ExtractedClaim, ExtractionResult, Verdict, VerificationResult
 from factcheck.pipeline.voting import tally
 
 runner = CliRunner()
@@ -190,3 +190,53 @@ def test_stdin_dash_works(fakes: FakeFactory) -> None:
     result = runner.invoke(cli.app, ["verify", "--json", "-"], input=ARTICLE)
     assert result.exit_code == 0
     assert len(json.loads(result.stdout)["verification"]["verdicts"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("spec", "k", "label"),
+    [
+        (("supported", "refuted", "unverifiable"), 3, "low 1/3"),
+        (("supported", "supported", "refuted"), 3, "medium 2/3"),
+        (("refuted", "refuted", "refuted", "supported", "unverifiable"), 5, "medium 3/5"),
+        (("supported",) * 5, 5, "high 5/5"),
+    ],
+)
+def test_confidence_label_shows_the_agreement_out_of_k(spec: tuple[Verdict, ...], k: int, label: str) -> None:
+    # covers: AC-14 (confidence cell from confidence plus round(agreement * k))
+    verdict = tally("claim-0", [ok_vote(i, v) for i, v in enumerate(spec)], k)
+    assert cli.confidence_label(verdict, k) == label
+
+
+class ClosingFactory(FakeFactory):
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed = 0
+
+    def __call__(self, settings: Settings) -> FakeLLMClient:
+        fake = super().__call__(settings)
+        factory = self
+
+        async def aclose() -> None:
+            factory.closed += 1
+
+        fake.aclose = aclose  # pyright: ignore[reportAttributeAccessIssue] # counting stand in for the no op close
+        return fake
+
+
+@pytest.mark.parametrize("abort", [False, True])
+def test_one_client_serves_both_steps_and_is_closed_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, abort: bool
+) -> None:
+    # covers: AC-14 (one build_llm_client, one aclose in finally, on success and on an abort)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FACTCHECK_LOG_FORMAT", "json")
+    monkeypatch.setenv("FACTCHECK_ALLOW_UNLOCKED_PROMPTS", "true")
+    factory = ClosingFactory()
+    factory.extract = two_claims()
+    factory.verify = per_claim_responder({}, default=LLMRequestError("no") if abort else answer())
+    monkeypatch.setattr(cli, "build_llm_client", factory)
+
+    result = runner.invoke(cli.app, ["verify", article(tmp_path)])
+
+    assert result.exit_code == (1 if abort else 0)
+    assert (len(factory.built), factory.closed) == (1, 1)

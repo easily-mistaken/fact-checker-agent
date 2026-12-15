@@ -14,7 +14,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 1 | Stack & architecture | Foundation | done |
 | 2 | Coding standards & tooling | Foundation | done |
 | 3 | Claim extraction | Release 1 | done |
-| 4 | Claim verification with voting | Release 1 | in-progress |
+| 4 | Claim verification with voting | Release 1 | done |
 | 5 | Report synthesis & CLI run | Release 1 | planned |
 | 6 | Eval datasets | Release 2 | planned |
 | 7 | Eval harness & scoring | Release 2 | planned |
@@ -64,7 +64,7 @@ spec [0002](../specs/0002-claim-extraction.md) · code in [src/factcheck/pipelin
 - [x] Verify it: `/check verify claim extraction`
 - [x] Test it: `/test claim extraction`
 
-### 4. Claim verification with voting · in-progress
+### 4. Claim verification with voting · done
 Verify each claim with k=3 independent votes (`verify@v1`), in parallel under a semaphore. The majority sets the verdict, and vote agreement sets the confidence.
 **Done when:** every claim gets a verdict, an agreement based confidence, and the vote breakdown; a three way split resolves to `unverifiable`; in flight calls never exceed the configured cap.
 spec [0003](../specs/0003-claim-verification-voting/index.md) · code in [src/factcheck/pipeline/](../../src/factcheck/pipeline/)
@@ -74,8 +74,8 @@ spec [0003](../specs/0003-claim-verification-voting/index.md) · code in [src/fa
   - [x] Thin `verify_claims()` plus the `factcheck verify` command, end to end with failed votes recorded (AC-1, AC-6, AC-7, AC-9, AC-11 to AC-14, AC-17)
   - [x] Bad output retry and the request error abort (AC-8, AC-10, AC-14)
   - [x] Offline tests, then a live check on the labelled claim fixture and prompt lock (AC-1 to AC-17)
-- [ ] Verify it: `/check verify claim verification with voting`
-- [ ] Test it: `/test claim verification with voting`
+- [x] Verify it: `/check verify claim verification with voting`
+- [x] Test it: `/test claim verification with voting`
 
 ### 5. Report synthesis & CLI run
 Write the 2 to 4 sentence summary (`synth@v1`) from verdicts and totals computed in code, and wire extract, verify, and synthesise into one CLI command that prints a results table. BRIEF §5.3 already decides the prompt and rules.

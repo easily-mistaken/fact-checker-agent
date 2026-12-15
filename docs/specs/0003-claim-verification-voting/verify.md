@@ -4,13 +4,13 @@ _Steps derived from spec 0003 acceptance criteria (AC-1 to AC-17) and its Value 
 
 ## UI / manual
 
-- [ ] (paid) `uv run factcheck verify tests/fixtures/articles/sample.md` → table titled `verdicts (verify@v1)` with columns `#`, claim, verdict, confidence, votes, justification; one row per extracted claim in `idx` order; exit 0 unless a claim failed → AC-1, AC-14
-- [ ] In that table, every confidence cell reads `high k/k`, `medium m/k`, or `low t/k` and matches its votes cell (`S R U F` counts summing to k); a `low` row reads `unverifiable` with a justification starting `Votes split:` → AC-2, AC-3, AC-14
-- [ ] Footer: line 1 totals sum to the claim count and show `k 3`; line 2 lists the extract model, the sorted verify snapshots, and both prompt IDs; line 3 shows summed tokens and latency → AC-12, AC-14
-- [ ] Rerun with `FACTCHECK_VOTES_K=5` → every votes cell sums to 5 and confidence reads `x/5` (value source: `settings.votes_k`) → AC-1, AC-2
+- [x] (paid) `uv run factcheck verify tests/fixtures/articles/sample.md` → table titled `verdicts (verify@v1)` with columns `#`, claim, verdict, confidence, votes, justification; one row per extracted claim in `idx` order; exit 0 unless a claim failed → AC-1, AC-14
+- [x] In that table, every confidence cell reads `high k/k`, `medium m/k`, or `low t/k` and matches its votes cell (`S R U F` counts summing to k); a `low` row reads `unverifiable` with a justification starting `Votes split:` → AC-2, AC-3, AC-14
+- [x] Footer: line 1 totals sum to the claim count and show `k 3`; line 2 lists the extract model, the sorted verify snapshots, and both prompt IDs; line 3 shows summed tokens and latency → AC-12, AC-14
+- [x] Rerun with `FACTCHECK_VOTES_K=5` → every votes cell sums to 5 and confidence reads `x/5` (value source: `settings.votes_k`) → AC-1, AC-2
 - [x] (paid) Rerun with `FACTCHECK_VERIFY__MODEL=no-such-model` → stderr `LLMRequestError: …`, no table, exit 1, and the stderr log shows one `verify.aborted` and far fewer than k×n `llm.call` lines → AC-10, AC-14
 - [x] (paid) Rerun with `FACTCHECK_VERIFY__MAX_OUTPUT_TOKENS=16` → votes fail with `LLMIncomplete`; failed rows show `failed`, `n/a`, and `LLMIncomplete` in the justification cell; stderr names the failed count and suggests `FACTCHECK_VERIFY__MAX_OUTPUT_TOKENS`; exit 1 after the full table → AC-4, AC-9, AC-14
-- [ ] (paid) `uv run factcheck verify --json tests/fixtures/articles/sample.md | python -c "import json,sys; d=json.load(sys.stdin); print(sorted(d))"` → `['extraction', 'verification']`; every vote carries `prompt_id`, a provider `model` snapshot, tokens, `latency_ms`, `raw_response`, `attempts` → AC-6, AC-14
+- [x] (paid) `uv run factcheck verify --json tests/fixtures/articles/sample.md | python -c "import json,sys; d=json.load(sys.stdin); print(sorted(d))"` → `['extraction', 'verification']`; every vote carries `prompt_id`, a provider `model` snapshot, tokens, `latency_ms`, `raw_response`, `attempts` → AC-6, AC-14
 - [x] (paid) Pipe an opinion only article (`echo "I think cats are wonderful." | uv run factcheck verify -`) → "No claims found" on stderr, empty table plus footer `0 claims`, exit 0, no `verify@v1` call in the logs → AC-11, AC-14
 - [x] Look at the stderr logs of any run → `verify.started`, `verify.completed` with totals, tokens, latency; vote events carry `claim_id` and `sample_idx`; no claim text, reasoning, or exception message anywhere → AC-17
 

@@ -111,6 +111,7 @@ async def test_bad_output_then_request_error_aborts() -> None:
         LLMServerError("500"),
         LLMRefused("refused"),
         LLMIncomplete("cap"),
+        LLMError("an LLMError subclass the code does not name"),
     ],
 )
 async def test_transient_failure_is_a_failed_vote_and_leaves_others_alone(error: LLMError) -> None:
@@ -245,3 +246,37 @@ async def test_logs_carry_context_and_never_claim_text_reasoning_or_messages() -
         "latency_ms",
     } <= completed.keys()
     assert "Zanzibar" not in repr(logs)
+
+
+async def test_several_request_errors_still_raise_one_bare_error() -> None:
+    # covers: AC-10 (any one of several LLMRequestErrors, never an ExceptionGroup)
+    fake = FakeLLMClient({PROMPT: per_claim_responder({}, default=LLMRequestError("bad key"))})
+    with pytest.raises(LLMRequestError, match="bad key"):
+        await verify_claims(AID, [claim(i) for i in range(3)], client=fake, settings=make())
+
+
+async def test_a_bug_in_a_vote_task_propagates_as_an_exception_group() -> None:
+    # covers: AC-10 (a non LLMError exception is not swallowed or unwrapped)
+    def broken(call: FakeCall) -> Outcome:
+        raise RuntimeError("bug")
+
+    fake = FakeLLMClient({PROMPT: broken})
+    with pytest.raises(ExceptionGroup) as raised:
+        await verify_claims(AID, [claim(0)], client=fake, settings=make())
+    assert raised.group_contains(RuntimeError, match="bug")
+
+
+async def test_started_log_reports_claims_k_and_planned_calls() -> None:
+    # covers: AC-17
+    fake = FakeLLMClient({PROMPT: [answer()] * 10})
+    with capture_logs() as logs:
+        await verify_claims(AID, [claim(0), claim(1)], client=fake, settings=make(votes_k=5))
+    (started,) = [e for e in logs if e["event"] == "verify.started"]
+    assert (started["claims"], started["k"], started["planned_calls"]) == (2, 5, 10)
+
+
+async def test_locked_prompt_renders_without_allowing_unlocked_prompts() -> None:
+    # covers: AC-13, AC-16 (verify@v1 is locked, so production settings can render it)
+    fake = FakeLLMClient({PROMPT: [answer()]})
+    result = await verify_claims(AID, [claim(0)], client=fake, settings=make(allow_unlocked_prompts=False, votes_k=1))
+    assert result.verdicts[0].status == "verified"
