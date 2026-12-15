@@ -67,13 +67,13 @@ spec [0002](../specs/0002-claim-extraction.md) · code in [src/factcheck/pipelin
 ### 4. Claim verification with voting · in-progress
 Verify each claim with k=3 independent votes (`verify@v1`), in parallel under a semaphore. The majority sets the verdict, and vote agreement sets the confidence.
 **Done when:** every claim gets a verdict, an agreement based confidence, and the vote breakdown; a three way split resolves to `unverifiable`; in flight calls never exceed the configured cap.
-spec [0003](../specs/0003-claim-verification-voting.md)
+spec [0003](../specs/0003-claim-verification-voting.md) · code in [src/factcheck/pipeline/](../../src/factcheck/pipeline/)
 - [x] Design it (spec): `/architect claim verification with voting`
-- [ ] Build it: `/develop claim verification with voting`
-  - [ ] Models with validators, the draft `verify@v1` prompt, and the pure `tally` rule (AC-1 to AC-6, AC-16)
-  - [ ] Thin `verify_claims()` plus the `factcheck verify` command, end to end with failed votes recorded (AC-1, AC-6, AC-7, AC-9, AC-11 to AC-14, AC-17)
-  - [ ] Bad output retry and the request error abort (AC-8, AC-10, AC-14)
-  - [ ] Offline tests, then a live check on the labelled claim fixture and prompt lock (AC-1 to AC-17)
+- [x] Build it: `/develop claim verification with voting`
+  - [x] Models with validators, the draft `verify@v1` prompt, and the pure `tally` rule (AC-1 to AC-6, AC-16)
+  - [x] Thin `verify_claims()` plus the `factcheck verify` command, end to end with failed votes recorded (AC-1, AC-6, AC-7, AC-9, AC-11 to AC-14, AC-17)
+  - [x] Bad output retry and the request error abort (AC-8, AC-10, AC-14)
+  - [x] Offline tests, then a live check on the labelled claim fixture and prompt lock (AC-1 to AC-17)
 - [ ] Verify it: `/check verify claim verification with voting`
 - [ ] Test it: `/test claim verification with voting`
 

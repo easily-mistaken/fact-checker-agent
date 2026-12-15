@@ -1,7 +1,7 @@
 # 0003. Claim verification by strict majority voting
 
 **Date**: 2026-12-15
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
