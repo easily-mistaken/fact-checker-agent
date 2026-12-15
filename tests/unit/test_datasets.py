@@ -448,8 +448,10 @@ def test_bad_lock_json_is_a_problem_and_locks_nothing(tmp_path: Path) -> None:
     assert datasets[0].lock_state == "unlocked"
     assert len(problems) == 1
     assert problems[0].startswith("lock.json: ")
+    assert "\n" not in problems[0]
     (tmp_path / "lock.json").write_text('{"seeded@v1": {"fingerprint": "x"}}', encoding="utf-8")
-    assert check_datasets(tmp_path)[1][0].startswith("lock.json: ")
+    missing_items = check_datasets(tmp_path)[1][0]
+    assert missing_items == "lock.json: seeded@v1.items: Field required"
     (tmp_path / "lock.json").write_text('{"fever@v1": {"fingerprint": "x", "items": {}}}', encoding="utf-8")
     assert "bad set reference fever@v1" in check_datasets(tmp_path)[1][0]
     with pytest.raises(DatasetInvalid):

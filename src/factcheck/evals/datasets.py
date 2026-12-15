@@ -516,8 +516,10 @@ def read_lock(root: Path) -> tuple[Lock, str | None]:
         return {}, None
     try:
         lock = _LOCK_ADAPTER.validate_json(path.read_bytes())
-    except (OSError, ValidationError) as exc:
+    except OSError as exc:
         return {}, f"{LOCK_FILE}: {exc}"
+    except ValidationError as exc:
+        return {}, f"{LOCK_FILE}: {'; '.join(_format_validation_error(exc, None))}"
     bad = [ref for ref in lock if not _REF_RE.match(ref)]
     if bad:
         return {}, f"{LOCK_FILE}: bad set reference {', '.join(bad)}; expected seeded@v<N> or adversarial@v<N>"
