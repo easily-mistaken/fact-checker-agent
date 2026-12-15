@@ -1,0 +1,68 @@
+notes = "business; facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "founded-1903"
+text = "Henry Ford founded the Ford Motor Company in 1903."
+quote = "The Ford Motor Company was founded by Henry Ford in 1903"
+verdict = "supported"
+
+[[claims]]
+key = "model-t-year"
+text = "Ford introduced the Model T in 1910."
+quote = "Seven years later it introduced the Model T"
+verdict = "refuted"
+must_mention = ["Ford"]
+seed = { original = "1908", kind = "date" }
+
+[[claims]]
+key = "assembly-line-1913"
+text = "In 1913 Ford installed a moving assembly line."
+quote = "In 1913 Ford installed a moving assembly line"
+verdict = "supported"
+
+[[claims]]
+key = "assembly-plant"
+text = "Ford's first moving assembly line was at its plant in Flint, Michigan."
+quote = "at its Flint plant in Michigan"
+verdict = "refuted"
+seed = { original = "Highland Park", kind = "place" }
+
+[[claims]]
+key = "faster-build"
+text = "The moving assembly line greatly cut the time needed to build a car."
+quote = "cutting the time needed to build a car dramatically"
+verdict = "supported"
+
+[[claims]]
+key = "five-dollar-day"
+text = "In 1914 Ford introduced a wage of five dollars a day."
+quote = "In 1914 the company doubled most workers' pay by introducing a wage of five dollars a day"
+verdict = "supported"
+must_mention = ["Ford"]
+
+[[claims]]
+key = "units-built"
+text = "More than 25 million Model Ts were built."
+quote = "More than 25 million Model Ts were built"
+verdict = "refuted"
+seed = { original = "15 million", kind = "number" }
+
+[[claims]]
+key = "ended-1927"
+text = "Production of the Model T ended in 1927."
+quote = "before production ended in 1927"
+verdict = "supported"
+must_mention = ["Model T"]
+
+[[claims]]
+key = "watchman"
+text = "A night watchman named Elmer Hostetler knew the sound of every engine on the Ford assembly line."
+quote = "A night watchman named Elmer Hostetler supposedly knew the sound of every engine on the line"
+verdict = "unverifiable"
+
+[[claims]]
+key = "affordable"
+text = "The Model T was a simple and affordable car built for ordinary families."
+quote = "a simple and affordable car built for ordinary families"
+verdict = "supported"
+tier = "optional"

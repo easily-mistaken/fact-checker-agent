@@ -1,0 +1,1 @@
+The Titanic left Southampton on her maiden voyage on 10 April 1912. Four days later she struck an iceberg in the North Atlantic. It breached five of her watertight compartments. She sank in the early hours of 15 April. About 1,500 of those aboard died.

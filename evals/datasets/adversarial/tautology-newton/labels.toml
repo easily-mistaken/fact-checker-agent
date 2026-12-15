@@ -1,0 +1,26 @@
+category = "tautology"
+notes = "facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "never-married"
+text = "Isaac Newton never married."
+quote = "Isaac Newton never married"
+verdict = "supported"
+
+[[claims]]
+key = "principia-1687"
+text = "Isaac Newton published the Principia in 1687."
+quote = "He published the Principia in 1687"
+verdict = "supported"
+must_mention = ["Newton"]
+
+[[claims]]
+key = "royal-society"
+text = "Isaac Newton was president of the Royal Society from 1703 until his death."
+quote = "He served as president of the Royal Society from 1703 until his death"
+verdict = "supported"
+must_mention = ["Newton"]
+
+[[must_not_extract]]
+quote = "As a lifelong bachelor, he was an unmarried man."
+kind = "tautology"

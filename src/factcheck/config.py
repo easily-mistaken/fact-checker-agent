@@ -5,6 +5,7 @@ optional here and checked lazily by `build_llm_client`, so offline commands run 
 """
 
 from functools import cache
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, PositiveFloat, PositiveInt, SecretStr, model_validator
@@ -73,6 +74,11 @@ class LLMConfig(BaseModel):
     sdk_max_retries: NonNegativeInt = 2
 
 
+class EvalsConfig(BaseModel):
+    datasets_dir: Path = Path("evals/datasets")
+    """Where the hand labelled eval sets live, relative to the working directory (spec 0005)."""
+
+
 def _is_odd(value: int) -> int:
     if value % 2 == 0:
         raise ValueError(f"votes_k must be odd so a vote cannot tie, got {value}")
@@ -97,6 +103,7 @@ class Settings(BaseSettings):
 
     votes_k: Annotated[PositiveInt, AfterValidator(_is_odd)] = 3
     llm: LLMConfig = LLMConfig()
+    evals: EvalsConfig = EvalsConfig()
 
     allow_unlocked_prompts: bool = False
     log_format: Literal["auto", "pretty", "json"] = "auto"

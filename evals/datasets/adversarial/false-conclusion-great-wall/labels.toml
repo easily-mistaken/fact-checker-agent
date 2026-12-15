@@ -1,0 +1,29 @@
+category = "false_conclusion"
+notes = "true premises, false 'so'; facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "built-over-centuries"
+text = "The Great Wall of China was built over many centuries by successive Chinese dynasties."
+quote = "The Great Wall of China was built over many centuries by successive Chinese dynasties"
+verdict = "supported"
+
+[[claims]]
+key = "ming"
+text = "The best known sections of the Great Wall of China were built during the Ming dynasty."
+quote = "Its best known sections were built during the Ming dynasty"
+verdict = "supported"
+must_mention = ["Great Wall"]
+
+[[claims]]
+key = "thousands-km"
+text = "The Great Wall of China stretches for thousands of kilometres across northern China."
+quote = "The wall stretches for thousands of kilometres across northern China"
+verdict = "supported"
+must_mention = ["Great Wall"]
+
+[[claims]]
+key = "visible-from-moon"
+text = "The Great Wall of China is visible to the naked eye from the Moon."
+quote = "So it is easily visible to the naked eye from the Moon"
+verdict = "refuted"
+must_mention = ["Great Wall"]

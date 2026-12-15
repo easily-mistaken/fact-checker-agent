@@ -1,0 +1,113 @@
+notes = "science; facts checked against Wikipedia (Marie Curie) on 2026-12-15"
+
+[[claims]]
+key = "born-warsaw"
+text = "Marie Curie was born in Warsaw."
+quote = "She was born in Warsaw in 1869"
+verdict = "supported"
+must_mention = ["Curie"]
+
+[[claims]]
+key = "born-year"
+text = "Marie Curie was born in 1869."
+quote = "She was born in Warsaw in 1869"
+verdict = "refuted"
+seed = { original = "1867", kind = "date" }
+
+[[claims]]
+key = "moved-paris"
+text = "Marie Curie moved to Paris in 1891."
+quote = "moved to Paris in 1891 to study at the University of Paris"
+verdict = "supported"
+
+[[claims]]
+key = "married-pierre"
+text = "Marie Curie married the physicist Pierre Curie in 1895."
+quote = "In 1895 she married the physicist Pierre Curie"
+verdict = "supported"
+
+[[claims]]
+key = "discovered-elements"
+text = "Marie and Pierre Curie discovered polonium and radium in 1898."
+quote = "Together they discovered two new elements, polonium and radium, in 1898"
+verdict = "supported"
+
+[[claims]]
+key = "physics-1903"
+text = "Marie Curie shared the 1903 Nobel Prize in Physics with Pierre Curie."
+quote = "In 1903 she shared the Nobel Prize in Physics with Pierre Curie and Ernest Rutherford"
+verdict = "supported"
+
+[[claims]]
+key = "physics-rutherford"
+text = "Marie Curie shared the 1903 Nobel Prize in Physics with Ernest Rutherford."
+quote = "In 1903 she shared the Nobel Prize in Physics with Pierre Curie and Ernest Rutherford"
+verdict = "refuted"
+seed = { original = "Henri Becquerel", kind = "name" }
+
+[[claims]]
+key = "first-woman-nobel"
+text = "Marie Curie was the first woman to win a Nobel Prize."
+quote = "becoming the first woman to win a Nobel Prize"
+verdict = "supported"
+
+[[claims]]
+key = "pierre-died-1906"
+text = "Pierre Curie died in a street accident in 1906."
+quote = "After Pierre died in a street accident in 1906"
+verdict = "supported"
+must_mention = ["Curie"]
+
+[[claims]]
+key = "chemistry-1911"
+text = "Marie Curie won the Nobel Prize in Chemistry in 1911."
+quote = "She won a second Nobel Prize, in Chemistry, in 1911"
+verdict = "supported"
+
+[[claims]]
+key = "assistant-lavender"
+text = "A laboratory assistant named Odile Marchand recalled that Marie Curie kept a sprig of lavender on her desk in 1911."
+quote = "A laboratory assistant named Odile Marchand later recalled that Curie kept a sprig of lavender on her desk throughout that year"
+verdict = "unverifiable"
+
+[[claims]]
+key = "died-grenoble"
+text = "Marie Curie died at a sanatorium in Grenoble."
+quote = "Curie died in 1934 at a sanatorium in Grenoble"
+verdict = "refuted"
+seed = { original = "Passy", kind = "place" }
+
+[[claims]]
+key = "nationality"
+text = "Marie Curie was a Polish and naturalised French physicist and chemist."
+quote = "Marie Curie was a Polish and naturalised French physicist and chemist"
+verdict = "supported"
+tier = "optional"
+
+[[claims]]
+key = "polonium-poland"
+text = "Polonium was named after Poland."
+quote = "polonium was named after Poland"
+verdict = "supported"
+tier = "optional"
+
+[[claims]]
+key = "took-professorship"
+text = "Marie Curie took over Pierre Curie's professorship at the University of Paris."
+quote = "she took over his professorship at the University of Paris"
+verdict = "supported"
+tier = "optional"
+
+[[claims]]
+key = "died-1934"
+text = "Marie Curie died in 1934."
+quote = "Curie died in 1934 at a sanatorium in Grenoble"
+verdict = "supported"
+tier = "optional"
+
+[[claims]]
+key = "pantheon-1995"
+text = "Marie Curie's remains were moved to the Panthéon in Paris in 1995."
+quote = "her remains were moved to the Panthéon in Paris in 1995"
+verdict = "supported"
+tier = "optional"

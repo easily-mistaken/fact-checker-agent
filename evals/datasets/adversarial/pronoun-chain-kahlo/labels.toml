@@ -1,0 +1,36 @@
+category = "pronoun_chain"
+notes = "facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "born-coyoacan"
+text = "Frida Kahlo was born in Coyoacán, Mexico City, in 1907."
+quote = "Frida Kahlo was born in Coyoacán, Mexico City, in 1907"
+verdict = "supported"
+
+[[claims]]
+key = "bus-accident"
+text = "Frida Kahlo was badly injured in a bus accident as a teenager."
+quote = "As a teenager she was badly injured in a bus accident"
+verdict = "supported"
+must_mention = ["Frida Kahlo"]
+
+[[claims]]
+key = "began-painting"
+text = "Frida Kahlo began to paint while recovering from the bus accident."
+quote = "During her long recovery she began to paint"
+verdict = "supported"
+must_mention = ["Kahlo"]
+
+[[claims]]
+key = "self-portraits"
+text = "Many of Frida Kahlo's works are self-portraits."
+quote = "Many of her works are self-portraits"
+verdict = "supported"
+must_mention = ["Kahlo"]
+
+[[claims]]
+key = "married-rivera"
+text = "Frida Kahlo married the muralist Diego Rivera in 1929."
+quote = "She married the muralist Diego Rivera in 1929"
+verdict = "supported"
+must_mention = ["Kahlo"]

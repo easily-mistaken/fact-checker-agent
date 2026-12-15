@@ -19,6 +19,7 @@ from rich.table import Table
 from rich.text import Text
 
 from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
+from factcheck.evals.datasets import DATASET_NAMES, Dataset, DatasetInvalid, DatasetName, check_datasets, lock_new
 from factcheck.llm import build_llm_client
 from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMResult
 from factcheck.logging import configure_logging
@@ -31,6 +32,8 @@ from factcheck.prompts.registry import PromptError, registry, render
 app = typer.Typer(no_args_is_help=True, help="Fact check articles with LLM voting.")
 prompts_app = typer.Typer(no_args_is_help=True, help="Manage versioned prompt files.")
 app.add_typer(prompts_app, name="prompts")
+evals_app = typer.Typer(no_args_is_help=True, help="Check and lock the hand labelled eval datasets.")
+app.add_typer(evals_app, name="evals")
 
 out = Console()
 err = Console(stderr=True)
@@ -477,3 +480,90 @@ def prompts_lock() -> None:
         out.print("nothing to lock")
     if problems:
         raise typer.Exit(1)
+
+
+SET_HELP = "Only this set: seeded or adversarial. Default: every set present."
+
+
+def dataset_names_or_exit(set_name: str | None) -> list[DatasetName] | None:
+    if set_name is None:
+        return None
+    for name in DATASET_NAMES:
+        if name == set_name:
+            return [name]
+    err.print(Text(f"Unknown set {set_name!r}; expected one of: {', '.join(DATASET_NAMES)}"), style="red")
+    raise typer.Exit(2)
+
+
+def dataset_table(dataset: Dataset) -> Table:
+    table = Table(title=dataset.ref)
+    columns = ("item", "category", "req", "opt", "sup", "ref", "unv", "seeded", "traps")
+    for column in columns:
+        table.add_column(column, justify="left" if column in ("item", "category") else "right")
+    totals = [0] * 7
+    for item in dataset.items:
+        c = item.claims
+        row = [
+            sum(x.tier == "required" for x in c),
+            sum(x.tier == "optional" for x in c),
+            sum(x.verdict == "supported" for x in c),
+            sum(x.verdict == "refuted" for x in c),
+            sum(x.verdict == "unverifiable" for x in c),
+            sum(x.seed is not None for x in c),
+            len(item.traps),
+        ]
+        totals = [t + n for t, n in zip(totals, row, strict=True)]
+        table.add_row(Text(item.id), Text(item.category or "-"), *(Text(str(n)) for n in row))
+    table.add_section()
+    table.add_row(Text("total"), Text(""), *(Text(str(n)) for n in totals))
+    return table
+
+
+def dataset_footer(dataset: Dataset) -> str:
+    claims = sum(len(i.claims) for i in dataset.items)
+    return (
+        f"{dataset.ref} · {len(dataset.items)} items · {claims} claims"
+        f" · labelled {dataset.labelled_on.isoformat()} · {dataset.lock_state}"
+    )
+
+
+def print_problems(problems: list[str]) -> None:
+    for problem in problems:
+        err.print(Text(problem, style="red"), soft_wrap=True)
+
+
+@evals_app.command("check")
+def evals_check(set_name: str | None = typer.Option(None, "--set", help=SET_HELP)) -> None:
+    """Check every label against its article, and every locked set against lock.json. No LLM call."""
+    settings = _settings()
+    names = dataset_names_or_exit(set_name)
+    root = settings.evals.datasets_dir
+    datasets, problems = check_datasets(root, names, max_article_chars=settings.extract.max_article_chars)
+    for dataset in datasets:
+        out.print(dataset_table(dataset))
+        out.print(Text(dataset_footer(dataset)))
+    print_problems(problems)
+    if problems:
+        raise typer.Exit(2)
+    if not datasets:
+        err.print(Text(f"no datasets found in {root.resolve()}", style="red"))
+        raise typer.Exit(2)
+
+
+@evals_app.command("lock")
+def evals_lock(set_name: str | None = typer.Option(None, "--set", help=SET_HELP)) -> None:
+    """Freeze each checked set that has no lock entry yet. Existing entries are never rewritten."""
+    settings = _settings()
+    names = dataset_names_or_exit(set_name)
+    try:
+        added = lock_new(settings.evals.datasets_dir, names, max_article_chars=settings.extract.max_article_chars)
+    except DatasetInvalid as exc:
+        print_problems(exc.problems)
+        raise typer.Exit(2) from exc
+    except OSError as exc:
+        err.print(Text(f"Cannot write the lock file: {exc}", style="red"))
+        raise typer.Exit(1) from exc
+    for ref, fingerprint in added:
+        out.print(Text(f"locked {ref} (fingerprint {fingerprint[:8]})"))
+    if not added:
+        out.print("nothing to lock")

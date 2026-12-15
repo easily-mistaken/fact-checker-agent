@@ -1,0 +1,45 @@
+category = "compound"
+notes = "the first two sentences each hold several atomic claims; facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "first-flight"
+text = "Orville and Wilbur Wright made the first controlled, sustained flight of a powered aircraft."
+quote = "On 17 December 1903, near Kitty Hawk, North Carolina, Orville and Wilbur Wright made the first controlled, sustained flight of a powered aircraft"
+verdict = "supported"
+
+[[claims]]
+key = "first-flight-date"
+text = "The Wright brothers' first powered flight took place on 17 December 1903."
+quote = "On 17 December 1903, near Kitty Hawk, North Carolina, Orville and Wilbur Wright made the first controlled, sustained flight of a powered aircraft"
+verdict = "supported"
+
+[[claims]]
+key = "kitty-hawk"
+text = "The Wright brothers' first powered flight took place near Kitty Hawk, North Carolina."
+quote = "On 17 December 1903, near Kitty Hawk, North Carolina, Orville and Wilbur Wright made the first controlled, sustained flight of a powered aircraft"
+verdict = "supported"
+
+[[claims]]
+key = "orville-piloted"
+text = "Orville Wright piloted the first Wright brothers flight."
+quote = "Orville piloted the first flight, which lasted 12 seconds and covered 37 metres"
+verdict = "supported"
+
+[[claims]]
+key = "lasted-12-seconds"
+text = "The Wright brothers' first flight lasted 12 seconds."
+quote = "Orville piloted the first flight, which lasted 12 seconds and covered 37 metres"
+verdict = "supported"
+
+[[claims]]
+key = "covered-37-metres"
+text = "The Wright brothers' first flight covered 37 metres."
+quote = "Orville piloted the first flight, which lasted 12 seconds and covered 37 metres"
+verdict = "supported"
+
+[[claims]]
+key = "own-propellers"
+text = "The Wright brothers carved their own wooden propellers."
+quote = "The brothers had carved their own wooden propellers"
+verdict = "supported"
+must_mention = ["Wright"]

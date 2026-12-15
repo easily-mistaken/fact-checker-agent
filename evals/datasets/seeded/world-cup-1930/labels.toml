@@ -1,0 +1,78 @@
+notes = "sports; facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "held-in-uruguay"
+text = "The first FIFA World Cup was held in Uruguay in 1930."
+quote = "The first FIFA World Cup was held in Uruguay in 1930"
+verdict = "supported"
+
+[[claims]]
+key = "team-count"
+text = "Sixteen national teams took part in the 1930 FIFA World Cup."
+quote = "Sixteen national teams took part"
+verdict = "refuted"
+seed = { original = "13", kind = "number" }
+
+[[claims]]
+key = "mostly-americas"
+text = "Most teams at the 1930 World Cup came from the Americas."
+quote = "most of them from the Americas"
+verdict = "supported"
+
+[[claims]]
+key = "laurent-first-goal"
+text = "Lucien Laurent scored the first goal in World Cup history."
+quote = "The Frenchman Lucien Laurent scored the first goal in World Cup history"
+verdict = "supported"
+
+[[claims]]
+key = "laurent-mexico"
+text = "Lucien Laurent scored the first World Cup goal against Mexico."
+quote = "against Mexico"
+verdict = "supported"
+must_mention = ["Laurent"]
+
+[[claims]]
+key = "final-stadium"
+text = "The 1930 World Cup final was played at the Estadio Centenario."
+quote = "The final was played at the Estadio Centenario in Buenos Aires"
+verdict = "supported"
+
+[[claims]]
+key = "stadium-city"
+text = "The Estadio Centenario is in Buenos Aires."
+quote = "the Estadio Centenario in Buenos Aires"
+verdict = "refuted"
+seed = { original = "Montevideo", kind = "place" }
+
+[[claims]]
+key = "uruguay-won"
+text = "Uruguay beat Argentina in the 1930 World Cup final."
+quote = "where Uruguay beat Argentina 4 to 2"
+verdict = "supported"
+
+[[claims]]
+key = "rimet-president"
+text = "Jules Rimet was the president of FIFA."
+quote = "Jules Rimet, the president of FIFA"
+verdict = "supported"
+
+[[claims]]
+key = "tram-blue"
+text = "A tram conductor named Rodolfo Ximenez painted his tram sky blue for the 1930 World Cup final."
+quote = "A tram conductor named Rodolfo Ximenez is said to have painted his tram sky blue for the final"
+verdict = "unverifiable"
+
+[[claims]]
+key = "final-score"
+text = "Uruguay beat Argentina 4 to 2 in the 1930 World Cup final."
+quote = "where Uruguay beat Argentina 4 to 2"
+verdict = "supported"
+tier = "optional"
+
+[[claims]]
+key = "trophy-name"
+text = "The World Cup trophy was later named after Jules Rimet."
+quote = "the trophy was later named after him"
+verdict = "supported"
+tier = "optional"

@@ -1,0 +1,36 @@
+category = "repeated_name"
+notes = "after the first sentence, 'Bach' is Carl Philipp Emanuel, not Johann Sebastian; facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "js-died-leipzig"
+text = "Johann Sebastian Bach died in Leipzig in 1750."
+quote = "Johann Sebastian Bach died in Leipzig in 1750"
+verdict = "supported"
+
+[[claims]]
+key = "cpe-son"
+text = "Carl Philipp Emanuel Bach was a son of Johann Sebastian Bach."
+quote = "His son Carl Philipp Emanuel Bach"
+verdict = "supported"
+must_mention = ["Johann Sebastian"]
+
+[[claims]]
+key = "cpe-frederick"
+text = "Carl Philipp Emanuel Bach served as a court musician to Frederick the Great of Prussia."
+quote = "served for many years as a court musician to Frederick the Great of Prussia"
+verdict = "supported"
+
+[[claims]]
+key = "cpe-hamburg"
+text = "Carl Philipp Emanuel Bach succeeded Georg Philipp Telemann as music director in Hamburg."
+quote = "Bach later succeeded Georg Philipp Telemann as music director in Hamburg"
+verdict = "supported"
+must_mention = ["Carl Philipp Emanuel"]
+
+[[claims]]
+key = "cpe-more-famous"
+text = "In the later 18th century, Carl Philipp Emanuel Bach's reputation surpassed that of his father."
+quote = "In the later 18th century, Bach's reputation surpassed that of his father"
+verdict = "supported"
+tier = "optional"
+must_mention = ["Carl Philipp Emanuel"]

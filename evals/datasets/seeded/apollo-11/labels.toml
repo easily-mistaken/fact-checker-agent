@@ -1,0 +1,79 @@
+notes = "history; facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "first-crewed-landing"
+text = "Apollo 11 was the first crewed mission to land on the Moon."
+quote = "Apollo 11 was the first crewed mission to land on the Moon"
+verdict = "supported"
+
+[[claims]]
+key = "launch-site"
+text = "Apollo 11 launched from Kennedy Space Center in Florida."
+quote = "It launched from Kennedy Space Center in Florida on 16 July 1969"
+verdict = "supported"
+must_mention = ["Apollo 11"]
+
+[[claims]]
+key = "launch-date"
+text = "Apollo 11 launched on 16 July 1969."
+quote = "It launched from Kennedy Space Center in Florida on 16 July 1969"
+verdict = "supported"
+must_mention = ["Apollo 11"]
+
+[[claims]]
+key = "eagle-tranquility"
+text = "The Apollo 11 lunar module Eagle landed in the Sea of Tranquility."
+quote = "the lunar module Eagle touched down in the Sea of Tranquility"
+verdict = "supported"
+
+[[claims]]
+key = "armstrong-first"
+text = "Neil Armstrong was the first person to walk on the Moon."
+quote = "Neil Armstrong became the first person to walk on the Moon"
+verdict = "supported"
+
+[[claims]]
+key = "aldrin-walked"
+text = "Buzz Aldrin walked on the Moon during Apollo 11."
+quote = "Buzz Aldrin joined him shortly afterwards"
+verdict = "supported"
+
+[[claims]]
+key = "collins-orbit"
+text = "Michael Collins remained in lunar orbit aboard the command module Columbia."
+quote = "Michael Collins remained in lunar orbit aboard the command module Columbia"
+verdict = "supported"
+
+[[claims]]
+key = "moonwalk-length"
+text = "Armstrong and Aldrin spent about five hours walking on the lunar surface."
+quote = "Armstrong and Aldrin spent about five hours walking on the surface"
+verdict = "refuted"
+seed = { original = "about two and a half hours", kind = "number" }
+
+[[claims]]
+key = "splashdown-ocean"
+text = "The Apollo 11 crew splashed down in the Atlantic Ocean."
+quote = "The crew splashed down in the Atlantic Ocean on 24 July 1969"
+verdict = "refuted"
+seed = { original = "Pacific Ocean", kind = "place" }
+
+[[claims]]
+key = "controller-patch"
+text = "A flight controller named Walter Brennigan kept an Apollo 11 mission patch in a cigar box for the rest of his life."
+quote = "A flight controller named Walter Brennigan kept a mission patch from that night in a cigar box for the rest of his life"
+verdict = "unverifiable"
+
+[[claims]]
+key = "landing-four-days"
+text = "The Apollo 11 lunar module landed four days after launch."
+quote = "Four days later"
+verdict = "supported"
+tier = "optional"
+
+[[claims]]
+key = "splashdown-date"
+text = "The Apollo 11 crew splashed down on 24 July 1969."
+quote = "The crew splashed down in the Atlantic Ocean on 24 July 1969"
+verdict = "supported"
+tier = "optional"

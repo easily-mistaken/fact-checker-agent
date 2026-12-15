@@ -1,0 +1,33 @@
+category = "opinion_as_fact"
+notes = "facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "completed-1889"
+text = "The Eiffel Tower was completed in 1889."
+quote = "The Eiffel Tower was completed in 1889"
+verdict = "supported"
+
+[[claims]]
+key = "worlds-fair"
+text = "The Eiffel Tower was built for the World's Fair in Paris."
+quote = "for the World's Fair in Paris"
+verdict = "supported"
+must_mention = ["Eiffel Tower"]
+
+[[claims]]
+key = "eiffel-company"
+text = "The Eiffel Tower was designed and built by the company of the engineer Gustave Eiffel."
+quote = "It was designed and built by the company of the engineer Gustave Eiffel"
+verdict = "supported"
+must_mention = ["Eiffel Tower"]
+
+[[claims]]
+key = "tallest"
+text = "For about four decades the Eiffel Tower was the tallest man-made structure in the world."
+quote = "For about four decades it was the tallest man-made structure in the world"
+verdict = "supported"
+must_mention = ["Eiffel Tower"]
+
+[[must_not_extract]]
+quote = "It is the most beautiful structure ever built by human hands."
+kind = "opinion"

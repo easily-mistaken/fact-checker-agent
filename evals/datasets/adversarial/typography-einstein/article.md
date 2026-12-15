@@ -1,0 +1,1 @@
+Albert Einstein was born in Ulm, in the Kingdom of Württemberg, in 1879. He received the 1921 Nobel Prize in Physics “for his services to theoretical physics.” He emigrated to the United States in 1933 — the year the Nazis came to power in Germany.

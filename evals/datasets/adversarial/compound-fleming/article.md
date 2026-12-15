@@ -1,0 +1,1 @@
+Alexander Fleming, a Scottish physician, discovered penicillin in 1928 at St Mary's Hospital in London. He shared the 1945 Nobel Prize in Physiology or Medicine with Howard Florey and Ernst Chain. Fleming died in London in 1955.

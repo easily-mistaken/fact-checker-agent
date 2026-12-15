@@ -1,0 +1,1 @@
+Pluto was discovered by Clyde Tombaugh in 1930. In 2006 the International Astronomical Union adopted a new definition of a planet. Under that definition Pluto was classified as a dwarf planet. Therefore Pluto is still officially the ninth planet of the Solar System.

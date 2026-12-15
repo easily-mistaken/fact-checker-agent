@@ -1,0 +1,33 @@
+category = "prediction"
+notes = "reuses the sample.md prediction trap in fresh text; facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "launched-1990"
+text = "The Hubble Space Telescope was launched in 1990."
+quote = "The Hubble Space Telescope was launched in 1990"
+verdict = "supported"
+
+[[claims]]
+key = "shuttle-discovery"
+text = "The Hubble Space Telescope was launched aboard the Space Shuttle Discovery."
+quote = "aboard the Space Shuttle Discovery"
+verdict = "supported"
+must_mention = ["Hubble"]
+
+[[claims]]
+key = "mirror-flaw"
+text = "The Hubble Space Telescope's main mirror had a flaw that blurred its images."
+quote = "its main mirror had a flaw that blurred its images"
+verdict = "supported"
+must_mention = ["Hubble"]
+
+[[claims]]
+key = "servicing-1993"
+text = "A 1993 servicing mission installed corrective optics on the Hubble Space Telescope."
+quote = "A servicing mission in 1993 installed corrective optics that fixed the problem"
+verdict = "supported"
+must_mention = ["Hubble"]
+
+[[must_not_extract]]
+quote = "Interest in its pictures will surely keep growing over the next decade."
+kind = "prediction"

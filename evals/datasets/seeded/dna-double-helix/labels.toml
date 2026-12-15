@@ -1,0 +1,66 @@
+notes = "science; facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "described-1953"
+text = "James Watson and Francis Crick described the structure of DNA in 1953."
+quote = "The structure of DNA was described by James Watson and Francis Crick in 1953"
+verdict = "supported"
+
+[[claims]]
+key = "journal"
+text = "The 1953 paper on the structure of DNA was published in the journal Science."
+quote = "in a paper published in the journal Science"
+verdict = "refuted"
+seed = { original = "Nature", kind = "name" }
+
+[[claims]]
+key = "cavendish"
+text = "Watson and Crick worked at the Cavendish Laboratory."
+quote = "They worked at the Cavendish Laboratory"
+verdict = "supported"
+must_mention = ["Watson", "Crick"]
+
+[[claims]]
+key = "cavendish-university"
+text = "The Cavendish Laboratory is part of the University of Oxford."
+quote = "the Cavendish Laboratory at the University of Oxford"
+verdict = "refuted"
+seed = { original = "Cambridge", kind = "place" }
+
+[[claims]]
+key = "double-helix"
+text = "DNA is a double helix made of two strands."
+quote = "DNA is a double helix made of two strands"
+verdict = "supported"
+
+[[claims]]
+key = "photo-51"
+text = "X-ray images from Rosalind Franklin's laboratory, including Photo 51, were key evidence for the double helix model."
+quote = "X-ray images produced in Rosalind Franklin's laboratory, including the famous Photo 51, were key evidence for the model"
+verdict = "supported"
+
+[[claims]]
+key = "franklin-died-1958"
+text = "Rosalind Franklin died of cancer in 1958."
+quote = "Franklin died of cancer in 1958"
+verdict = "supported"
+
+[[claims]]
+key = "franklin-age"
+text = "Rosalind Franklin died at the age of 41."
+quote = "at the age of 41"
+verdict = "refuted"
+must_mention = ["Franklin"]
+seed = { original = "37", kind = "number" }
+
+[[claims]]
+key = "technician-tune"
+text = "A lab technician named Harold Pemberton said that Francis Crick whistled the same tune every morning in the laboratory."
+quote = "A lab technician named Harold Pemberton later said that Crick whistled the same tune every morning in the laboratory"
+verdict = "unverifiable"
+
+[[claims]]
+key = "nobel-1962"
+text = "Watson, Crick and Maurice Wilkins shared the 1962 Nobel Prize in Physiology or Medicine."
+quote = "In 1962 Watson, Crick and Maurice Wilkins shared the Nobel Prize in Physiology or Medicine"
+verdict = "supported"

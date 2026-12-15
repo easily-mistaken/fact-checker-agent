@@ -1,0 +1,1 @@
+Ada Lovelace was born in London in 1815. She was the daughter of the poet Lord Byron. She wrote notes on Charles Babbage's Analytical Engine that include what is often called the first computer program. Lovelace is easily the most brilliant mathematician who ever lived.

@@ -1,0 +1,26 @@
+category = "tautology"
+notes = "facts checked against Wikipedia on 2026-12-15"
+
+[[claims]]
+key = "built-for-khufu"
+text = "The Great Pyramid of Giza was built for the pharaoh Khufu."
+quote = "The Great Pyramid of Giza was built for the pharaoh Khufu"
+verdict = "supported"
+
+[[claims]]
+key = "tallest-3800-years"
+text = "The Great Pyramid of Giza was the tallest human-made structure in the world for more than 3,700 years."
+quote = "For more than 3,700 years it was the tallest human-made structure in the world"
+verdict = "supported"
+must_mention = ["Great Pyramid"]
+
+[[claims]]
+key = "oldest-wonder"
+text = "The Great Pyramid of Giza is the oldest of the Seven Wonders of the Ancient World."
+quote = "It is the oldest of the Seven Wonders of the Ancient World"
+verdict = "supported"
+must_mention = ["Great Pyramid"]
+
+[[must_not_extract]]
+quote = "Each of its triangular faces has exactly three sides."
+kind = "tautology"
