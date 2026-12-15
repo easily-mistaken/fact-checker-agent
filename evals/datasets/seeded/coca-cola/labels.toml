@@ -1,0 +1,72 @@
+notes = "business; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "inventor"
+text = "Coca-Cola was invented by the pharmacist John Pemberton."
+quote = "Coca-Cola was invented by the pharmacist John Pemberton"
+verdict = "supported"
+
+[[claims]]
+key = "invented-city"
+text = "Coca-Cola was invented in Savannah, Georgia."
+quote = "in Savannah, Georgia, in 1886"
+verdict = "refuted"
+seed = { original = "Atlanta", kind = "place" }
+
+[[claims]]
+key = "invented-year"
+text = "Coca-Cola was invented in 1886."
+quote = "in Savannah, Georgia, in 1886"
+verdict = "supported"
+
+[[claims]]
+key = "jacobs-pharmacy"
+text = "Coca-Cola was first sold at Jacobs' Pharmacy."
+quote = "It was first sold as a fountain drink at Jacobs' Pharmacy"
+verdict = "supported"
+must_mention = ["Coca-Cola"]
+
+[[claims]]
+key = "five-cents"
+text = "Coca-Cola was first sold for five cents a glass."
+quote = "for five cents a glass"
+verdict = "supported"
+must_mention = ["Coca-Cola"]
+
+[[claims]]
+key = "name-robinson"
+text = "The name Coca-Cola was suggested by Frank Mason Robinson."
+quote = "The name was suggested by Pemberton's bookkeeper, Frank Mason Robinson"
+verdict = "supported"
+
+[[claims]]
+key = "script-logo"
+text = "Frank Mason Robinson wrote the Coca-Cola name in the script still used as its logo."
+quote = "who also wrote it in the flowing script still used as the logo"
+verdict = "supported"
+
+[[claims]]
+key = "company-founded"
+text = "Asa Griggs Candler founded The Coca-Cola Company in 1898."
+quote = "founded The Coca-Cola Company in 1898"
+verdict = "refuted"
+seed = { original = "1892", kind = "date" }
+
+[[claims]]
+key = "contour-1915"
+text = "The Coca-Cola contour bottle was introduced in 1915."
+quote = "The distinctive contour bottle was introduced in 1915"
+verdict = "supported"
+
+[[claims]]
+key = "clerk-peach"
+text = "A soda fountain clerk named Delphine Ashworth served Coca-Cola with a slice of peach on summer afternoons."
+quote = "A soda fountain clerk named Delphine Ashworth is said to have served the drink with a slice of peach on summer afternoons"
+verdict = "unverifiable"
+
+[[claims]]
+key = "robinson-bookkeeper"
+text = "Frank Mason Robinson was John Pemberton's bookkeeper."
+quote = "Pemberton's bookkeeper"
+verdict = "supported"
+tier = "optional"

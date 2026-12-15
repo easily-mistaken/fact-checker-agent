@@ -1,0 +1,39 @@
+category = "opinion_as_fact"
+notes = "reuses the sample.md opinion trap in fresh text; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "born-london"
+text = "Ada Lovelace was born in London."
+quote = "Ada Lovelace was born in London in 1815"
+verdict = "supported"
+
+[[claims]]
+key = "born-1815"
+text = "Ada Lovelace was born in 1815."
+quote = "Ada Lovelace was born in London in 1815"
+verdict = "supported"
+
+[[claims]]
+key = "daughter-of-byron"
+text = "Ada Lovelace was the daughter of the poet Lord Byron."
+quote = "She was the daughter of the poet Lord Byron"
+verdict = "supported"
+must_mention = ["Lovelace"]
+
+[[claims]]
+key = "analytical-engine-notes"
+text = "Ada Lovelace wrote notes on Charles Babbage's Analytical Engine."
+quote = "She wrote notes on Charles Babbage's Analytical Engine"
+verdict = "supported"
+must_mention = ["Lovelace"]
+
+[[claims]]
+key = "first-program"
+text = "Ada Lovelace's notes on the Analytical Engine include what is often called the first computer program."
+quote = "that include what is often called the first computer program"
+verdict = "supported"
+tier = "optional"
+
+[[must_not_extract]]
+quote = "Lovelace is easily the most brilliant mathematician who ever lived."
+kind = "opinion"

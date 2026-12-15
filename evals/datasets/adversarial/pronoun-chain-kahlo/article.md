@@ -1,0 +1,1 @@
+Frida Kahlo was born in Coyoacán, Mexico City, in 1907. As a teenager she was badly injured in a bus accident. During her long recovery she began to paint. Many of her works are self-portraits. She married the muralist Diego Rivera in 1929.

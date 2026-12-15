@@ -1,0 +1,68 @@
+notes = "geography; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "south-america"
+text = "The Amazon is a river in South America."
+quote = "The Amazon is a river in South America"
+verdict = "supported"
+
+[[claims]]
+key = "largest-discharge"
+text = "The Amazon is the largest river in the world by discharge volume."
+quote = "the largest river in the world by the volume of water it discharges"
+verdict = "supported"
+must_mention = ["Amazon"]
+
+[[claims]]
+key = "countries"
+text = "The Amazon flows through Peru, Colombia and Brazil."
+quote = "It flows through Peru, Colombia and Brazil"
+verdict = "supported"
+must_mention = ["Amazon"]
+
+[[claims]]
+key = "mouth"
+text = "The Amazon empties into the Pacific Ocean."
+quote = "emptying into the Pacific Ocean"
+verdict = "refuted"
+must_mention = ["Amazon"]
+seed = { original = "Atlantic Ocean", kind = "place" }
+
+[[claims]]
+key = "rio-negro-manaus"
+text = "The Rio Negro meets the Amazon near the Brazilian city of Manaus."
+quote = "Near the Brazilian city of Manaus, the dark waters of the Rio Negro meet the pale waters of the Amazon"
+verdict = "supported"
+
+[[claims]]
+key = "side-by-side"
+text = "The waters of the Rio Negro and the Amazon flow side by side for several kilometres without mixing."
+quote = "the two flow side by side for several kilometres without mixing"
+verdict = "supported"
+
+[[claims]]
+key = "meeting-of-waters"
+text = "The meeting of the Rio Negro and the Amazon is known as the Meeting of Waters."
+quote = "This place is known as the Meeting of Waters"
+verdict = "supported"
+
+[[claims]]
+key = "orellana-first"
+text = "Francisco de Orellana was the first European to travel the length of the Amazon."
+quote = "The Spanish explorer Francisco de Orellana became the first European to travel the length of the river"
+verdict = "supported"
+must_mention = ["Amazon"]
+
+[[claims]]
+key = "orellana-year"
+text = "Francisco de Orellana travelled the length of the Amazon in 1561."
+quote = "in 1561"
+verdict = "refuted"
+must_mention = ["Orellana"]
+seed = { original = "1542", kind = "date" }
+
+[[claims]]
+key = "cook-plantains"
+text = "A riverboat cook named Benedita Sarmento served fried plantains to every passenger who boarded at dawn."
+quote = "A riverboat cook named Benedita Sarmento is remembered for serving fried plantains to every passenger who boarded at dawn"
+verdict = "unverifiable"

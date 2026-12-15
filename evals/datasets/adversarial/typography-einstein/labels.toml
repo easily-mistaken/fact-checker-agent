@@ -1,0 +1,43 @@
+category = "typography"
+notes = "curly quotes, an em dash, and an umlaut, as in sample.md; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "born-ulm"
+text = "Albert Einstein was born in Ulm, in the Kingdom of Württemberg."
+quote = "Albert Einstein was born in Ulm, in the Kingdom of Württemberg, in 1879"
+verdict = "supported"
+
+[[claims]]
+key = "born-1879"
+text = "Albert Einstein was born in 1879."
+quote = "Albert Einstein was born in Ulm, in the Kingdom of Württemberg, in 1879"
+verdict = "supported"
+
+[[claims]]
+key = "nobel-1921"
+text = "Albert Einstein received the 1921 Nobel Prize in Physics for his services to theoretical physics."
+quote = "He received the 1921 Nobel Prize in Physics “for his services to theoretical physics.”"
+verdict = "supported"
+must_mention = ["Einstein"]
+
+[[claims]]
+key = "emigrated-1933"
+text = "Albert Einstein emigrated to the United States in 1933."
+quote = "He emigrated to the United States in 1933 — the year the Nazis came to power in Germany"
+verdict = "supported"
+must_mention = ["Einstein"]
+
+[[claims]]
+key = "mysterious-essay"
+text = "Albert Einstein wrote in an essay that the most beautiful thing we can experience is the mysterious."
+quote = "In an essay he wrote that “the most beautiful thing we can experience is the mysterious.”"
+verdict = "supported"
+tier = "optional"
+must_mention = ["Einstein"]
+
+[[claims]]
+key = "nazis-1933"
+text = "The Nazis came to power in Germany in 1933."
+quote = "the year the Nazis came to power in Germany"
+verdict = "supported"
+tier = "optional"

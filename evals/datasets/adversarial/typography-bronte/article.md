@@ -1,0 +1,1 @@
+Charlotte Brontë published Jane Eyre in 1847 under the pen name “Currer Bell.” Her sisters Emily and Anne also wrote novels — Wuthering Heights and Agnes Grey — published later that same year. The three sisters grew up in Haworth, a village in Yorkshire.

@@ -1,0 +1,45 @@
+category = "compound"
+notes = "the first sentence holds five atomic claims on one quote; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "scottish"
+text = "Alexander Fleming was Scottish."
+quote = "Alexander Fleming, a Scottish physician, discovered penicillin in 1928 at St Mary's Hospital in London"
+verdict = "supported"
+
+[[claims]]
+key = "physician"
+text = "Alexander Fleming was a physician."
+quote = "Alexander Fleming, a Scottish physician, discovered penicillin in 1928 at St Mary's Hospital in London"
+verdict = "supported"
+
+[[claims]]
+key = "discovered-penicillin"
+text = "Alexander Fleming discovered penicillin."
+quote = "Alexander Fleming, a Scottish physician, discovered penicillin in 1928 at St Mary's Hospital in London"
+verdict = "supported"
+
+[[claims]]
+key = "discovered-1928"
+text = "Alexander Fleming discovered penicillin in 1928."
+quote = "Alexander Fleming, a Scottish physician, discovered penicillin in 1928 at St Mary's Hospital in London"
+verdict = "supported"
+
+[[claims]]
+key = "st-marys"
+text = "Alexander Fleming discovered penicillin at St Mary's Hospital in London."
+quote = "Alexander Fleming, a Scottish physician, discovered penicillin in 1928 at St Mary's Hospital in London"
+verdict = "supported"
+
+[[claims]]
+key = "nobel-1945"
+text = "Alexander Fleming shared the 1945 Nobel Prize in Physiology or Medicine with Howard Florey and Ernst Chain."
+quote = "He shared the 1945 Nobel Prize in Physiology or Medicine with Howard Florey and Ernst Chain"
+verdict = "supported"
+must_mention = ["Fleming"]
+
+[[claims]]
+key = "died-1955"
+text = "Alexander Fleming died in London in 1955."
+quote = "Fleming died in London in 1955"
+verdict = "supported"

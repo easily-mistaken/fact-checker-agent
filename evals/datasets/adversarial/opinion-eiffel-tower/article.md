@@ -1,0 +1,1 @@
+The Eiffel Tower was completed in 1889 for the World's Fair in Paris. It was designed and built by the company of the engineer Gustave Eiffel. It is the most beautiful structure ever built by human hands. For about four decades it was the tallest man-made structure in the world.

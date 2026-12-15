@@ -1,0 +1,79 @@
+notes = "sports; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "first-modern"
+text = "The 1896 Summer Olympics in Athens were the first modern Olympic Games."
+quote = "The 1896 Summer Olympics in Athens were the first Olympic Games of the modern era"
+verdict = "supported"
+
+[[claims]]
+key = "organised-by-ioc"
+text = "The 1896 Olympics were organised by the International Olympic Committee."
+quote = "They were organised by the International Olympic Committee"
+verdict = "supported"
+must_mention = ["1896"]
+
+[[claims]]
+key = "ioc-founded"
+text = "The International Olympic Committee was founded in 1892."
+quote = "which had been founded in 1892"
+verdict = "refuted"
+seed = { original = "1894", kind = "date" }
+
+[[claims]]
+key = "coubertin-initiative"
+text = "The International Olympic Committee was founded on the initiative of Pierre de Coubertin."
+quote = "on the initiative of Pierre de Coubertin"
+verdict = "supported"
+
+[[claims]]
+key = "coubertin-born"
+text = "Pierre de Coubertin was born in Brussels."
+quote = "Coubertin, who was born in Brussels"
+verdict = "refuted"
+seed = { original = "Paris", kind = "place" }
+
+[[claims]]
+key = "panathenaic"
+text = "Most events of the 1896 Olympics took place in the Panathenaic Stadium."
+quote = "Most events took place in the Panathenaic Stadium"
+verdict = "supported"
+
+[[claims]]
+key = "connolly-triple-jump"
+text = "James Connolly won the triple jump at the 1896 Olympics."
+quote = "The American athlete James Connolly won the triple jump"
+verdict = "supported"
+
+[[claims]]
+key = "connolly-first-champion"
+text = "James Connolly was the first Olympic champion of the modern Games."
+quote = "becoming the first Olympic champion of the modern Games"
+verdict = "supported"
+must_mention = ["Connolly"]
+
+[[claims]]
+key = "louis-marathon"
+text = "Spyridon Louis won the 1896 Olympic marathon."
+quote = "The marathon was won by Spyridon Louis"
+verdict = "supported"
+
+[[claims]]
+key = "seller-olive"
+text = "A ticket seller named Kostas Varvaridis kept a lucky olive in his pocket throughout the 1896 Olympics."
+quote = "A ticket seller named Kostas Varvaridis reportedly kept a lucky olive in his pocket throughout the Games"
+verdict = "unverifiable"
+
+[[claims]]
+key = "coubertin-peace"
+text = "Pierre de Coubertin believed that sport could promote peace between nations."
+quote = "believed that sport could promote peace between nations"
+verdict = "supported"
+tier = "optional"
+
+[[claims]]
+key = "louis-water-carrier"
+text = "Spyridon Louis was a Greek water carrier."
+quote = "a Greek water carrier"
+verdict = "supported"
+tier = "optional"

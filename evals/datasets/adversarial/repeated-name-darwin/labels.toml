@@ -1,0 +1,41 @@
+category = "repeated_name"
+notes = "the last sentence's 'Darwin' is Charles, not Erasmus; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "erasmus-physician-poet"
+text = "Erasmus Darwin was an English physician and poet."
+quote = "Erasmus Darwin was an English physician and poet"
+verdict = "supported"
+
+[[claims]]
+key = "erasmus-died-1802"
+text = "Erasmus Darwin died in 1802."
+quote = "who died in 1802"
+verdict = "supported"
+must_mention = ["Erasmus"]
+
+[[claims]]
+key = "grandson"
+text = "Charles Darwin was the grandson of Erasmus Darwin."
+quote = "His grandson Charles Darwin"
+verdict = "supported"
+must_mention = ["Erasmus"]
+
+[[claims]]
+key = "charles-born-1809"
+text = "Charles Darwin was born in 1809."
+quote = "Charles Darwin was born in 1809"
+verdict = "supported"
+
+[[claims]]
+key = "origin-1859"
+text = "Charles Darwin published On the Origin of Species in 1859."
+quote = "Charles Darwin published On the Origin of Species in 1859"
+verdict = "supported"
+
+[[claims]]
+key = "beagle"
+text = "Charles Darwin sailed around the world on HMS Beagle in the 1830s."
+quote = "Darwin had sailed around the world on HMS Beagle in the 1830s"
+verdict = "supported"
+must_mention = ["Charles"]

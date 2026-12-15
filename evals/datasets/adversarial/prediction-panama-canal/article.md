@@ -1,0 +1,1 @@
+The Panama Canal opened in 1914 and connects the Atlantic and Pacific oceans. The United States controlled the canal until 1999, when it was handed over to Panama. Ships pass through a series of locks that lift them above sea level. Within twenty years the canal will be too small for most of the world's cargo ships.

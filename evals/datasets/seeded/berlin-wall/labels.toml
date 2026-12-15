@@ -1,0 +1,57 @@
+notes = "history; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "built-by-east-germany"
+text = "The Berlin Wall was a guarded barrier built by East Germany."
+quote = "The Berlin Wall was a guarded barrier built by East Germany"
+verdict = "supported"
+
+[[claims]]
+key = "divided-berlin"
+text = "The Berlin Wall divided the city of Berlin."
+quote = "that divided the city of Berlin"
+verdict = "supported"
+
+[[claims]]
+key = "construction-date"
+text = "Construction of the Berlin Wall began on 13 August 1962."
+quote = "Construction began on 13 August 1962"
+verdict = "refuted"
+seed = { original = "13 August 1961", kind = "date" }
+
+[[claims]]
+key = "checkpoint-charlie"
+text = "Checkpoint Charlie was the best known crossing point of the Berlin Wall."
+quote = "The best known crossing point between the two sides was Checkpoint Charlie"
+verdict = "supported"
+
+[[claims]]
+key = "kennedy-1963"
+text = "In 1963 US President John F. Kennedy gave a famous speech in West Berlin."
+quote = "In 1963 US President John F. Kennedy gave a famous speech in West Berlin"
+verdict = "supported"
+
+[[claims]]
+key = "reagan-1987"
+text = "In 1987 Ronald Reagan urged Mikhail Gorbachev to tear down the Berlin Wall."
+quote = "In 1987 President Ronald Reagan urged the Soviet leader Mikhail Gorbachev to tear down the wall"
+verdict = "supported"
+
+[[claims]]
+key = "opened-1989"
+text = "East Germany opened the Berlin border crossings on 9 November 1989."
+quote = "On 9 November 1989 the East German government opened the border crossings"
+verdict = "supported"
+
+[[claims]]
+key = "guard-tulips"
+text = "A border guard named Friedrich Keppler planted tulips beside his watchtower every spring."
+quote = "A border guard named Friedrich Keppler is said to have planted tulips beside his watchtower every spring"
+verdict = "unverifiable"
+
+[[claims]]
+key = "reunified"
+text = "Germany was formally reunified on 3 October 1991."
+quote = "Germany was formally reunified on 3 October 1991"
+verdict = "refuted"
+seed = { original = "3 October 1990", kind = "date" }

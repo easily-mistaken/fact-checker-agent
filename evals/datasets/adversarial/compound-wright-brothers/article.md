@@ -1,0 +1,1 @@
+On 17 December 1903, near Kitty Hawk, North Carolina, Orville and Wilbur Wright made the first controlled, sustained flight of a powered aircraft. Orville piloted the first flight, which lasted 12 seconds and covered 37 metres. The brothers had built their own engine and propellers.

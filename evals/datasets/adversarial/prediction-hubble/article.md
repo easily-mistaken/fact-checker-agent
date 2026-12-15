@@ -1,0 +1,1 @@
+The Hubble Space Telescope was launched in 1990 aboard the Space Shuttle Discovery. Soon after launch, engineers found that its main mirror had a flaw that blurred its images. A servicing mission in 1993 installed corrective optics that fixed the problem. Interest in its pictures will surely keep growing over the next decade.

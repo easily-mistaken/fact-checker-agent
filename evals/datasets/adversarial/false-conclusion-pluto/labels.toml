@@ -1,0 +1,32 @@
+category = "false_conclusion"
+notes = "true premises, false 'therefore'; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "tombaugh"
+text = "Pluto was discovered by Clyde Tombaugh."
+quote = "Pluto was discovered by Clyde Tombaugh in 1930"
+verdict = "supported"
+
+[[claims]]
+key = "discovered-1930"
+text = "Pluto was discovered in 1930."
+quote = "Pluto was discovered by Clyde Tombaugh in 1930"
+verdict = "supported"
+
+[[claims]]
+key = "iau-2006"
+text = "In 2006 the International Astronomical Union adopted a new definition of a planet."
+quote = "In 2006 the International Astronomical Union adopted a new definition of a planet"
+verdict = "supported"
+
+[[claims]]
+key = "dwarf-planet"
+text = "Pluto was classified as a dwarf planet under the 2006 definition."
+quote = "Under that definition Pluto was classified as a dwarf planet"
+verdict = "supported"
+
+[[claims]]
+key = "ninth-planet"
+text = "Pluto is officially the ninth planet of the Solar System."
+quote = "Therefore Pluto is still officially the ninth planet of the Solar System"
+verdict = "refuted"

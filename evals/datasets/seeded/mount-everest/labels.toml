@@ -1,0 +1,72 @@
+notes = "geography; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "highest"
+text = "Mount Everest is the highest mountain on Earth above sea level."
+quote = "Mount Everest is the highest mountain on Earth above sea level"
+verdict = "supported"
+
+[[claims]]
+key = "himalayas"
+text = "Mount Everest is in the Himalayas."
+quote = "It lies in the Mahalangur Himal range of the Himalayas"
+verdict = "supported"
+must_mention = ["Mount Everest"]
+
+[[claims]]
+key = "border"
+text = "Mount Everest lies on the border between Nepal and China."
+quote = "on the border between Nepal and China"
+verdict = "supported"
+must_mention = ["Mount Everest"]
+
+[[claims]]
+key = "sagarmatha"
+text = "In Nepal, Mount Everest is called Sagarmatha."
+quote = "In Nepal the mountain is called Sagarmatha"
+verdict = "supported"
+
+[[claims]]
+key = "chomolungma"
+text = "In Tibetan, Mount Everest is known as Chomolungma."
+quote = "in Tibetan it is known as Chomolungma"
+verdict = "supported"
+
+[[claims]]
+key = "named-for-everest"
+text = "Mount Everest's English name honours George Everest."
+quote = "Its English name honours George Everest"
+verdict = "supported"
+
+[[claims]]
+key = "hillary-country"
+text = "Edmund Hillary was from Australia."
+quote = "Edmund Hillary of Australia"
+verdict = "refuted"
+seed = { original = "New Zealand", kind = "place" }
+
+[[claims]]
+key = "first-ascent"
+text = "Edmund Hillary and Tenzing Norgay made the first confirmed ascent of Mount Everest."
+quote = "Edmund Hillary of Australia and the Sherpa climber Tenzing Norgay made the first confirmed ascent"
+verdict = "supported"
+
+[[claims]]
+key = "ascent-date"
+text = "The first confirmed ascent of Mount Everest was on 29 May 1955."
+quote = "on 29 May 1955"
+verdict = "refuted"
+seed = { original = "29 May 1953", kind = "date" }
+
+[[claims]]
+key = "hiker-lemon"
+text = "A Swiss hiker named Annelise Vortmann carried a single lemon to Everest base camp for luck."
+quote = "A Swiss hiker named Annelise Vortmann once claimed to have carried a single lemon all the way to base camp for luck"
+verdict = "unverifiable"
+
+[[claims]]
+key = "surveyor-general"
+text = "George Everest was a British Surveyor General of India."
+quote = "a British Surveyor General of India"
+verdict = "supported"
+tier = "optional"

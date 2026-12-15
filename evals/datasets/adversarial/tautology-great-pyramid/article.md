@@ -1,0 +1,1 @@
+The Great Pyramid of Giza was built for the pharaoh Khufu. Each of its triangular faces has exactly three sides. For more than 3,800 years it was the tallest human-made structure in the world. It is the oldest of the Seven Wonders of the Ancient World.

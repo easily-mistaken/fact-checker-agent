@@ -1,0 +1,65 @@
+notes = "arts; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "painted-by-leonardo"
+text = "The Mona Lisa was painted by Leonardo da Vinci."
+quote = "The Mona Lisa is a portrait painted by the Italian artist Leonardo da Vinci"
+verdict = "supported"
+
+[[claims]]
+key = "begun-1503"
+text = "Leonardo da Vinci began painting the Mona Lisa around 1503."
+quote = "He is thought to have begun work on it around 1503"
+verdict = "supported"
+must_mention = ["Leonardo"]
+
+[[claims]]
+key = "oil-on-poplar"
+text = "The Mona Lisa is painted in oil on a poplar wood panel."
+quote = "The painting is done in oil paint on a poplar wood panel"
+verdict = "supported"
+
+[[claims]]
+key = "sitter"
+text = "The sitter of the Mona Lisa is believed to be Lisa Gherardini."
+quote = "The sitter is widely believed to be Lisa Gherardini"
+verdict = "supported"
+
+[[claims]]
+key = "louvre"
+text = "The Mona Lisa hangs in the Louvre in Paris."
+quote = "The portrait has hung in the Louvre in Paris"
+verdict = "supported"
+
+[[claims]]
+key = "stolen-year"
+text = "The Mona Lisa was stolen from the Louvre in 1921."
+quote = "In 1921 it was stolen from the museum"
+verdict = "refuted"
+seed = { original = "1911", kind = "date" }
+
+[[claims]]
+key = "thief-name"
+text = "The Mona Lisa was stolen by Antonio Peruggia."
+quote = "an Italian handyman named Antonio Peruggia"
+verdict = "refuted"
+seed = { original = "Vincenzo Peruggia", kind = "name" }
+
+[[claims]]
+key = "recovered-florence"
+text = "The stolen Mona Lisa was recovered in Florence."
+quote = "it was recovered two years later in Florence"
+verdict = "supported"
+
+[[claims]]
+key = "guard-bow"
+text = "A museum guard named Lucien Arbogast greeted the Mona Lisa with a quiet bow every morning."
+quote = "A museum guard named Lucien Arbogast is said to have greeted the painting with a quiet bow every morning"
+verdict = "unverifiable"
+
+[[claims]]
+key = "silk-merchant"
+text = "Lisa Gherardini was the wife of a Florentine silk merchant."
+quote = "the wife of a Florentine silk merchant"
+verdict = "supported"
+tier = "optional"

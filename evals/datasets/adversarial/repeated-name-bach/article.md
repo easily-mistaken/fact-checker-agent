@@ -1,0 +1,1 @@
+Johann Sebastian Bach died in Leipzig in 1750. His son Carl Philipp Emanuel Bach served for many years as harpsichordist to Frederick the Great of Prussia. In his own lifetime, Bach was more famous than his father. Bach later succeeded Georg Philipp Telemann as music director in Hamburg.

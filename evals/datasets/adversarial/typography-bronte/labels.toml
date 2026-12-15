@@ -1,0 +1,40 @@
+category = "typography"
+notes = "accented names, curly quotes, and an em dash pair; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "jane-eyre-1847"
+text = "Charlotte Brontë published Jane Eyre in 1847."
+quote = "Charlotte Brontë published Jane Eyre in 1847"
+verdict = "supported"
+
+[[claims]]
+key = "currer-bell"
+text = "Charlotte Brontë published Jane Eyre under the pen name Currer Bell."
+quote = "under the pen name “Currer Bell.”"
+verdict = "supported"
+must_mention = ["Charlotte"]
+
+[[claims]]
+key = "emily-wuthering"
+text = "Emily Brontë wrote Wuthering Heights."
+quote = "Her sisters Emily and Anne also wrote novels — Wuthering Heights and Agnes Grey —"
+verdict = "supported"
+
+[[claims]]
+key = "anne-agnes"
+text = "Anne Brontë wrote Agnes Grey."
+quote = "Her sisters Emily and Anne also wrote novels — Wuthering Heights and Agnes Grey —"
+verdict = "supported"
+
+[[claims]]
+key = "novels-1847"
+text = "Wuthering Heights and Agnes Grey were published in 1847."
+quote = "published later that same year"
+verdict = "supported"
+
+[[claims]]
+key = "haworth"
+text = "The Brontë sisters grew up in Haworth, a village in Yorkshire."
+quote = "The three sisters grew up in Haworth, a village in Yorkshire"
+verdict = "supported"
+must_mention = ["Brontë"]

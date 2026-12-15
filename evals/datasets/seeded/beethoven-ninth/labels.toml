@@ -1,0 +1,65 @@
+notes = "arts; facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "d-minor"
+text = "Beethoven's Symphony No. 9 is in D minor."
+quote = "Ludwig van Beethoven's Symphony No. 9 in D minor"
+verdict = "supported"
+
+[[claims]]
+key = "last-symphony"
+text = "Symphony No. 9 was the last symphony Beethoven completed."
+quote = "was the last symphony he completed"
+verdict = "supported"
+must_mention = ["Beethoven"]
+
+[[claims]]
+key = "premiere-city"
+text = "Beethoven's Symphony No. 9 was first performed in Berlin."
+quote = "It was first performed in Berlin on 7 May 1826"
+verdict = "refuted"
+seed = { original = "Vienna", kind = "place" }
+
+[[claims]]
+key = "premiere-date"
+text = "Beethoven's Symphony No. 9 was first performed on 7 May 1826."
+quote = "It was first performed in Berlin on 7 May 1826"
+verdict = "refuted"
+seed = { original = "7 May 1824", kind = "date" }
+
+[[claims]]
+key = "deaf"
+text = "Beethoven was almost completely deaf when his Ninth Symphony premiered."
+quote = "By then Beethoven was almost completely deaf"
+verdict = "supported"
+
+[[claims]]
+key = "ode-poet"
+text = "The final movement of Beethoven's Ninth Symphony sets words from Ode to Joy by Johann Wolfgang von Goethe."
+quote = "The final movement sets words from the poem Ode to Joy by Johann Wolfgang von Goethe"
+verdict = "refuted"
+seed = { original = "Friedrich Schiller", kind = "name" }
+
+[[claims]]
+key = "soloists-chorus"
+text = "The final movement of Beethoven's Ninth Symphony is sung by four soloists and a chorus."
+quote = "sung by four soloists and a chorus"
+verdict = "supported"
+
+[[claims]]
+key = "copyist"
+text = "A copyist named Matthias Grindler rewrote the second violin parts of Beethoven's Ninth Symphony four times before the first rehearsal."
+quote = "A copyist named Matthias Grindler later claimed he had rewritten the second violin parts four times before the first rehearsal"
+verdict = "unverifiable"
+
+[[claims]]
+key = "council-1972"
+text = "In 1972 the Council of Europe adopted the melody of Ode to Joy as its anthem."
+quote = "In 1972 the Council of Europe adopted the melody of Ode to Joy as its anthem"
+verdict = "supported"
+
+[[claims]]
+key = "eu-anthem"
+text = "The melody of Ode to Joy is the anthem of the European Union."
+quote = "it later became the anthem of the European Union as well"
+verdict = "supported"

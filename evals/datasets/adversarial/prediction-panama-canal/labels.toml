@@ -1,0 +1,32 @@
+category = "prediction"
+notes = "facts checked against Wikipedia on 2026-12-15 (draft: needs your check before lock)"
+
+[[claims]]
+key = "opened-1914"
+text = "The Panama Canal opened in 1914."
+quote = "The Panama Canal opened in 1914"
+verdict = "supported"
+
+[[claims]]
+key = "connects-oceans"
+text = "The Panama Canal connects the Atlantic and Pacific oceans."
+quote = "connects the Atlantic and Pacific oceans"
+verdict = "supported"
+must_mention = ["Panama Canal"]
+
+[[claims]]
+key = "handed-over-1999"
+text = "The United States controlled the Panama Canal until 1999, when it was handed over to Panama."
+quote = "The United States controlled the canal until 1999, when it was handed over to Panama"
+verdict = "supported"
+
+[[claims]]
+key = "locks"
+text = "Ships in the Panama Canal pass through locks that lift them above sea level."
+quote = "Ships pass through a series of locks that lift them above sea level"
+verdict = "supported"
+must_mention = ["Panama Canal"]
+
+[[must_not_extract]]
+quote = "Within twenty years the canal will be too small for most of the world's cargo ships."
+kind = "prediction"
