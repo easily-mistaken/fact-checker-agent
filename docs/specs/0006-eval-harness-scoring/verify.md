@@ -48,7 +48,7 @@ Paid steps are marked **(paid)**. Use `--item` to keep them cheap. Offline steps
 - [x] `FACTCHECK_JUDGE__MODEL=x` changes only the judge; `factcheck ping --all-models` lists the judge's model → AC-18
 - [x] `prompts/judge/v1.j2` is in `prompts/lock.json`; `evals/runs/` is in `.gitignore` → AC-13, AC-18
 - [x] `uv run pytest tests/unit/test_import_boundary.py` → evals adds no `typer`/`rich` import; pipeline never imports evals → AC-19
-- [x] `FACTCHECK_LOG_FORMAT=json` run (paid, one item) → `evals.run_started`, `evals.run_finished` with `run_id`; `evals.judge_retry` and `evals.item_step_failed` when they happen → AC-20
+- [x] `FACTCHECK_LOG_FORMAT=json FACTCHECK_LOG_LEVEL=INFO` run (paid, one item; `evals run` logs warnings only by default) → `evals.run_started`, `evals.run_finished` with `run_id`; `evals.judge_retry` and `evals.item_step_failed` when they happen → AC-20
 - [x] `uv run pytest` offline suite green; `uv run pytest -m live tests/live/test_evals_live.py` (paid) green → AC-21
 
 ## Value sourcing (one step per source)
