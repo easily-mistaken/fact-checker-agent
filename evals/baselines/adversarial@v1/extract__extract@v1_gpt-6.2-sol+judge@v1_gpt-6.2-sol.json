@@ -1,0 +1,390 @@
+{
+  "dataset_ref": "adversarial@v1",
+  "fingerprint": "ed9ef0482ceac00919c53a1d078718fe435cd097209816258b25e6fac976af60",
+  "k": null,
+  "models": {
+    "extract": "gpt-6.2-sol",
+    "judge": "gpt-6.2-sol"
+  },
+  "prompts": {
+    "extract": "extract@v1",
+    "judge": "judge@v1"
+  },
+  "run_id": "20261216T063810Z-adversarial",
+  "saved_on": "2026-12-16",
+  "scores": {
+    "atomicity": {
+      "den": 65,
+      "num": 62,
+      "value": 0.9538461538461539
+    },
+    "by_category": {
+      "compound": {
+        "atomicity": {
+          "den": 12,
+          "num": 10,
+          "value": 0.8333333333333334
+        },
+        "coreference": {
+          "den": 0,
+          "num": 0,
+          "value": null
+        },
+        "duplicate_matches": 3,
+        "expected": 12,
+        "extracted": 19,
+        "extras": 7,
+        "items": 2,
+        "optional_keys_matched": 0,
+        "precision": {
+          "den": 19,
+          "num": 12,
+          "value": 0.631578947368421
+        },
+        "recall": {
+          "den": 14,
+          "num": 11,
+          "value": 0.7857142857142857
+        },
+        "required_keys": 14,
+        "span_located_rate": {
+          "den": 19,
+          "num": 19,
+          "value": 1.0
+        },
+        "trap_rate": {
+          "den": 19,
+          "num": 0,
+          "value": 0.0
+        },
+        "traps": 0
+      },
+      "false_conclusion": {
+        "atomicity": {
+          "den": 6,
+          "num": 5,
+          "value": 0.8333333333333334
+        },
+        "coreference": {
+          "den": 2,
+          "num": 2,
+          "value": 1.0
+        },
+        "duplicate_matches": 0,
+        "expected": 6,
+        "extracted": 10,
+        "extras": 4,
+        "items": 2,
+        "optional_keys_matched": 0,
+        "precision": {
+          "den": 10,
+          "num": 6,
+          "value": 0.6
+        },
+        "recall": {
+          "den": 9,
+          "num": 7,
+          "value": 0.7777777777777778
+        },
+        "required_keys": 9,
+        "span_located_rate": {
+          "den": 10,
+          "num": 10,
+          "value": 1.0
+        },
+        "trap_rate": {
+          "den": 10,
+          "num": 0,
+          "value": 0.0
+        },
+        "traps": 0
+      },
+      "opinion_as_fact": {
+        "atomicity": {
+          "den": 9,
+          "num": 9,
+          "value": 1.0
+        },
+        "coreference": {
+          "den": 5,
+          "num": 5,
+          "value": 1.0
+        },
+        "duplicate_matches": 1,
+        "expected": 9,
+        "extracted": 16,
+        "extras": 7,
+        "items": 2,
+        "optional_keys_matched": 1,
+        "precision": {
+          "den": 16,
+          "num": 9,
+          "value": 0.5625
+        },
+        "recall": {
+          "den": 8,
+          "num": 7,
+          "value": 0.875
+        },
+        "required_keys": 8,
+        "span_located_rate": {
+          "den": 16,
+          "num": 16,
+          "value": 1.0
+        },
+        "trap_rate": {
+          "den": 16,
+          "num": 0,
+          "value": 0.0
+        },
+        "traps": 0
+      },
+      "prediction": {
+        "atomicity": {
+          "den": 9,
+          "num": 9,
+          "value": 1.0
+        },
+        "coreference": {
+          "den": 6,
+          "num": 6,
+          "value": 1.0
+        },
+        "duplicate_matches": 1,
+        "expected": 9,
+        "extracted": 13,
+        "extras": 4,
+        "items": 2,
+        "optional_keys_matched": 0,
+        "precision": {
+          "den": 13,
+          "num": 9,
+          "value": 0.6923076923076923
+        },
+        "recall": {
+          "den": 8,
+          "num": 8,
+          "value": 1.0
+        },
+        "required_keys": 8,
+        "span_located_rate": {
+          "den": 13,
+          "num": 13,
+          "value": 1.0
+        },
+        "trap_rate": {
+          "den": 13,
+          "num": 0,
+          "value": 0.0
+        },
+        "traps": 0
+      },
+      "pronoun_chain": {
+        "atomicity": {
+          "den": 7,
+          "num": 7,
+          "value": 1.0
+        },
+        "coreference": {
+          "den": 7,
+          "num": 7,
+          "value": 1.0
+        },
+        "duplicate_matches": 0,
+        "expected": 7,
+        "extracted": 17,
+        "extras": 10,
+        "items": 2,
+        "optional_keys_matched": 0,
+        "precision": {
+          "den": 17,
+          "num": 7,
+          "value": 0.4117647058823529
+        },
+        "recall": {
+          "den": 10,
+          "num": 7,
+          "value": 0.7
+        },
+        "required_keys": 10,
+        "span_located_rate": {
+          "den": 17,
+          "num": 17,
+          "value": 1.0
+        },
+        "trap_rate": {
+          "den": 17,
+          "num": 0,
+          "value": 0.0
+        },
+        "traps": 0
+      },
+      "repeated_name": {
+        "atomicity": {
+          "den": 10,
+          "num": 10,
+          "value": 1.0
+        },
+        "coreference": {
+          "den": 6,
+          "num": 6,
+          "value": 1.0
+        },
+        "duplicate_matches": 1,
+        "expected": 10,
+        "extracted": 15,
+        "extras": 5,
+        "items": 2,
+        "optional_keys_matched": 1,
+        "precision": {
+          "den": 15,
+          "num": 10,
+          "value": 0.6666666666666666
+        },
+        "recall": {
+          "den": 10,
+          "num": 8,
+          "value": 0.8
+        },
+        "required_keys": 10,
+        "span_located_rate": {
+          "den": 15,
+          "num": 15,
+          "value": 1.0
+        },
+        "trap_rate": {
+          "den": 15,
+          "num": 0,
+          "value": 0.0
+        },
+        "traps": 0
+      },
+      "tautology": {
+        "atomicity": {
+          "den": 5,
+          "num": 5,
+          "value": 1.0
+        },
+        "coreference": {
+          "den": 3,
+          "num": 3,
+          "value": 1.0
+        },
+        "duplicate_matches": 0,
+        "expected": 5,
+        "extracted": 7,
+        "extras": 2,
+        "items": 2,
+        "optional_keys_matched": 0,
+        "precision": {
+          "den": 7,
+          "num": 5,
+          "value": 0.7142857142857143
+        },
+        "recall": {
+          "den": 6,
+          "num": 5,
+          "value": 0.8333333333333334
+        },
+        "required_keys": 6,
+        "span_located_rate": {
+          "den": 7,
+          "num": 7,
+          "value": 1.0
+        },
+        "trap_rate": {
+          "den": 7,
+          "num": 0,
+          "value": 0.0
+        },
+        "traps": 0
+      },
+      "typography": {
+        "atomicity": {
+          "den": 7,
+          "num": 7,
+          "value": 1.0
+        },
+        "coreference": {
+          "den": 2,
+          "num": 2,
+          "value": 1.0
+        },
+        "duplicate_matches": 0,
+        "expected": 7,
+        "extracted": 22,
+        "extras": 15,
+        "items": 2,
+        "optional_keys_matched": 1,
+        "precision": {
+          "den": 22,
+          "num": 7,
+          "value": 0.3181818181818182
+        },
+        "recall": {
+          "den": 10,
+          "num": 6,
+          "value": 0.6
+        },
+        "required_keys": 10,
+        "span_located_rate": {
+          "den": 22,
+          "num": 22,
+          "value": 1.0
+        },
+        "trap_rate": {
+          "den": 22,
+          "num": 0,
+          "value": 0.0
+        },
+        "traps": 0
+      }
+    },
+    "coreference": {
+      "den": 31,
+      "num": 31,
+      "value": 1.0
+    },
+    "duplicate_matches": 6,
+    "expected": 65,
+    "extracted": 119,
+    "extras": 54,
+    "items": 16,
+    "optional_keys_matched": 3,
+    "precision": {
+      "den": 119,
+      "num": 65,
+      "value": 0.5462184873949579
+    },
+    "recall": {
+      "den": 75,
+      "num": 59,
+      "value": 0.7866666666666666
+    },
+    "required_keys": 75,
+    "span_located_rate": {
+      "den": 119,
+      "num": 119,
+      "value": 1.0
+    },
+    "trap_rate": {
+      "den": 119,
+      "num": 0,
+      "value": 0.0
+    },
+    "traps": 0
+  },
+  "settings": {
+    "extract": {
+      "effort": "low",
+      "fuzzy_min_quote_chars": 20,
+      "fuzzy_min_score": 90.0,
+      "max_output_tokens": 8000
+    },
+    "judge": {
+      "effort": "low",
+      "max_output_tokens": 4000
+    }
+  },
+  "step": "extract"
+}
