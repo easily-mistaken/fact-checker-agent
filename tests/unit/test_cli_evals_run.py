@@ -439,3 +439,106 @@ def test_a_corrupt_baseline_warns_but_the_run_goes_on(root: Path, tmp_path: Path
     assert result.exit_code == 0, result.output
     assert "warning: skipped" in result.stderr
     assert "no baseline for seeded@v1 verify" in result.stdout
+
+
+# Gaps found at /check verify: more AC-2 refusals, a failed baseline write, and the aborted JSON shape.
+
+
+def saved_verify_baseline(tmp_path: Path) -> Path:
+    path = tmp_path / "evals" / "baselines" / "seeded@v1" / "verify__verify@v1_gpt-6-luna_k3.json"
+    assert path.exists(), "save a verify baseline first"
+    return path
+
+
+def test_against_a_baseline_of_another_set_exits_2(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    # covers: AC-2 (`--against` whose dataset_ref differs)
+    locked_root(root)
+    fake = use_fake(full_script())
+    assert runner.invoke(app, ["evals", "run", "--step", "verify", "--save-baseline"]).exit_code == 0
+    data = json.loads(saved_verify_baseline(tmp_path).read_text())
+    data["dataset_ref"] = "adversarial@v1"
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps(data))
+    calls = len(fake.calls)
+    result = runner.invoke(app, ["evals", "run", "--step", "verify", "--against", str(other)])
+    assert result.exit_code == 2
+    assert "dataset_ref is adversarial@v1, the run's is seeded@v1" in result.stderr
+    assert len(fake.calls) == calls
+
+
+def test_against_with_two_sets_and_one_step_exits_2(root: Path, use_fake: FakeFactory) -> None:
+    # covers: AC-2 (`--against` needs exactly one chosen set as well as one step)
+    locked_root(root, adversarial=True)
+    fake = use_fake(full_script())
+    result = runner.invoke(app, ["evals", "run", "--step", "verify", "--against", "x.json"])
+    assert result.exit_code == 2
+    assert "--against needs exactly one set and one step" in result.stderr
+    assert fake.calls == []
+
+
+def test_against_a_corrupt_file_is_strict(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    # covers: AC-2, AC-15 (only `--against` is strict; folder selection just warns)
+    locked_root(root)
+    fake = use_fake(full_script())
+    broken = tmp_path / "broken.json"
+    broken.write_text("{")
+    result = runner.invoke(app, ["evals", "run", "--step", "verify", "--against", str(broken)])
+    assert result.exit_code == 2
+    assert "broken.json" in result.stderr
+    assert "warning: skipped" not in result.stderr
+    assert fake.calls == []
+
+
+def test_a_stale_prompt_the_chosen_step_does_not_use_does_not_block(
+    root: Path, tmp_path: Path, use_fake: FakeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # covers: AC-2 (the lock check is limited to the prompts the chosen steps use)
+    two_item_root(root)
+    prompts = tmp_path / "prompts"
+    for name in ("extract", "verify"):
+        (prompts / name).mkdir(parents=True)
+    (prompts / "verify" / "v1.j2").write_text("Judge <claim>{{claim_text}}</claim>\n")
+    (prompts / "extract" / "v1.j2").write_text("Extract from {{article_text}}\n")
+    registry = PromptRegistry(root=prompts)
+    registry.lock_new()
+    (prompts / "extract" / "v1.j2").write_text("Edited extract prompt {{article_text}}\n")
+    monkeypatch.setattr("factcheck.prompts.registry.registry", registry)
+    monkeypatch.setattr("factcheck.cli.registry", registry)
+    fake = use_fake({"verify@v1": verify_responder()})
+
+    verify_only = runner.invoke(app, ["evals", "run", "--step", "verify"])
+    assert verify_only.exit_code == 0, verify_only.output
+    assert len(fake.calls) == 21
+
+    calls = len(fake.calls)
+    extract = runner.invoke(app, ["evals", "run", "--step", "extract"])
+    assert extract.exit_code == 2
+    assert "extract@v1: locked file changed" in extract.stderr
+    assert len(fake.calls) == calls
+
+
+def test_a_baseline_that_cannot_be_written_exits_1(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    # covers: AC-17 (a baseline write that fails is printed and exits 1), AC-13 (the record is still written)
+    locked_root(root)
+    (tmp_path / "evals").mkdir()
+    (tmp_path / "evals" / "baselines").write_text("a file where the folder should be")
+    use_fake(full_script())
+    result = runner.invoke(app, ["evals", "run", "--step", "verify", "--save-baseline", "--json"])
+    assert result.exit_code == 1
+    assert "Cannot write the verify baseline" in result.stderr
+    (run,) = json.loads(result.stdout)
+    assert run["complete"] is True
+    assert run["baselines_saved"] == []
+    assert len(records(tmp_path)) == 1
+
+
+def test_json_reports_an_abort(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    # covers: AC-12, AC-16, AC-17 (the aborted object in --json, exit 1)
+    two_item_root(root)
+    use_fake({"verify@v1": verify_responder({"Tobias Wren kept bees.": LLMRequestError("model not found")})})
+    result = runner.invoke(app, ["evals", "run", "--step", "verify", "--json"])
+    assert result.exit_code == 1
+    (run,) = json.loads(result.stdout)
+    assert run["complete"] is False
+    assert run["aborted"] == {"step": "verify", "error_type": "LLMRequestError", "message": "model not found"}
+    assert "newton" not in [i["item_id"] for i in records(tmp_path)[0]["items"]]

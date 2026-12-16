@@ -1,13 +1,18 @@
-"""Extraction matching, scores, and the extract step of `run_eval` (spec 0006, AC-4 to AC-8, AC-11, AC-12)."""
+"""Extraction matching, scores, and the extract step of `run_eval` (spec 0006, AC-4 to AC-8, AC-11, AC-12, AC-20)."""
 
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from eval_run_support import full_script, judge_result, load, two_item_root
+import structlog
+from eval_run_support import JUDGE_TARGETS, full_script, judge_answer_for, judge_result, load, two_item_root
 from evals_support import ADVERSARIAL_ARTICLE, write_item, write_set
+from structlog.testing import LogCapture
+from structlog.typing import EventDict
 from verify_support import make
 
+from factcheck.config import Settings
 from factcheck.evals.datasets import Dataset
 from factcheck.evals.harness import plan_for, run_eval
 from factcheck.evals.judge import JudgeAnswer, JudgeMatch
@@ -166,7 +171,9 @@ def test_failed_items_are_left_out(adversarial: Dataset) -> None:
 START = datetime(2026, 12, 16, 14, 5, 12, tzinfo=UTC)
 
 
-async def run(dataset: Dataset, fake: FakeLLMClient, *, steps: list[EvalStep] | None = None) -> RunRecord:
+async def run(
+    dataset: Dataset, fake: FakeLLMClient, *, steps: list[EvalStep] | None = None, settings: Settings | None = None
+) -> RunRecord:
     return await run_eval(
         dataset,
         run_id="r1",
@@ -174,7 +181,7 @@ async def run(dataset: Dataset, fake: FakeLLMClient, *, steps: list[EvalStep] | 
         steps=["extract", "verify"] if steps is None else steps,
         item_ids=None,
         client=fake,
-        settings=make(),
+        settings=settings or make(),
     )
 
 
@@ -292,3 +299,105 @@ async def test_adversarial_scores_split_by_category(tmp_path: Path) -> None:
     assert e.trap_rate == Ratio.of(1, 3)
     assert e.by_category["opinion_as_fact"].trap_rate == Ratio.of(1, 3)
     assert record.items[0].matches[1].trap_index == 0
+
+
+# Failures other than LLM errors are item step failures too (AC-11).
+
+
+async def test_an_article_over_the_limit_fails_only_its_extract_step(tmp_path: Path) -> None:
+    # covers: AC-11 (ArticleInputError from extract_claims)
+    dataset = load(two_item_root(tmp_path))
+    curie, newton = dataset.items
+    assert len(newton.article_text) < len(curie.article_text)
+    settings = make(extract={"max_article_chars": len(curie.article_text) - 1})
+    fake = FakeLLMClient(full_script())
+    record = await run(dataset, fake, settings=settings)
+    failed = record.items[0]
+    assert failed.extraction_error is not None
+    assert (failed.extraction_error.step, failed.extraction_error.error_type) == ("extract", "ArticleInputError")
+    assert failed.verify_completed
+    assert not any("Marie Curie" in c.messages[0].content for c in fake.calls if c.prompt_id == "extract@v1")
+    assert record.items[1].extract_completed
+    assert record.extraction is not None
+    assert record.extraction.items == 1
+    assert not record.complete
+    assert record.aborted is None
+
+
+async def test_a_judge_prompt_that_cannot_render_fails_the_extract_step(tmp_path: Path) -> None:
+    # covers: AC-11 (PromptError from rendering)
+    fake = FakeLLMClient(full_script())
+    record = await run(load(two_item_root(tmp_path)), fake, steps=["extract"], settings=make(judge={"prompt": "v99"}))
+    assert record.aborted is None
+    for item in record.items:
+        assert item.extraction is not None
+        assert item.extraction_error is not None
+        # error_type is the class name: UnknownPrompt, a PromptError
+        assert (item.extraction_error.step, item.extraction_error.error_type) == ("judge", "UnknownPrompt")
+        assert "judge@v99" in item.extraction_error.message
+    assert all(c.prompt_id == "extract@v1" for c in fake.calls)
+    assert record.extraction is None
+    assert not record.complete
+
+
+# Log events (AC-20).
+
+
+@pytest.fixture
+def logs() -> Iterator[LogCapture]:
+    """Capture structlog events with the bound context vars merged in, then restore the config."""
+    capture = LogCapture()
+    saved = structlog.get_config()
+    structlog.configure(processors=[structlog.contextvars.merge_contextvars, capture])
+    try:
+        yield capture
+    finally:
+        structlog.configure(**saved)
+
+
+def events(capture: LogCapture, name: str) -> list[EventDict]:
+    return [e for e in capture.entries if e["event"] == name]
+
+
+async def test_a_run_logs_its_start_failures_retries_and_finish(tmp_path: Path, logs: LogCapture) -> None:
+    # covers: AC-20
+    calls = {"n": 0}
+
+    def unknown_key_once(call: FakeCall) -> Outcome:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return judge_result([JudgeMatch(extracted_index=0, expected_keys=["nope"], trap_index=None)])
+        return judge_answer_for(call, JUDGE_TARGETS)
+
+    fake = FakeLLMClient(
+        full_script(extract={"Isaac Newton": LLMTimeout("slow")}, judge={"Marie Curie": unknown_key_once})
+    )
+    record = await run(load(two_item_root(tmp_path)), fake)
+
+    (started,) = events(logs, "evals.run_started")
+    plan = (started["items"], started["extract_calls"], started["judge_calls"], started["verify_calls"])
+    assert plan == (2, 2, 2, 21)
+    assert started["run_id"] == "r1"
+    (retry,) = events(logs, "evals.judge_retry")
+    assert retry["run_id"] == "r1"
+    assert retry["article_id"] == record.items[0].article_id
+    assert retry["prompt_id"] == "judge@v1"
+    assert retry["model"] == "gpt-6.2-sol"
+    (failed,) = events(logs, "evals.item_step_failed")
+    assert (failed["step"], failed["error_type"]) == ("extract", "LLMTimeout")
+    assert failed["article_id"] == record.items[1].article_id
+    (finished,) = events(logs, "evals.run_finished")
+    assert finished["complete"] is False
+    assert (finished["tokens_in"], finished["tokens_out"]) == (record.tokens_in, record.tokens_out)
+    assert "latency_ms" in finished
+    assert events(logs, "evals.run_aborted") == []
+
+
+async def test_an_abort_is_logged_with_its_step(tmp_path: Path, logs: LogCapture) -> None:
+    # covers: AC-20, AC-12
+    fake = FakeLLMClient(full_script(extract={"Isaac Newton": LLMRequestError("bad key")}))
+    record = await run(load(two_item_root(tmp_path)), fake, steps=["extract"])
+    assert record.aborted is not None
+    (aborted,) = events(logs, "evals.run_aborted")
+    assert (aborted["step"], aborted["error_type"], aborted["run_id"]) == ("extract", "LLMRequestError", "r1")
+    assert len(events(logs, "evals.run_finished")) == 1
