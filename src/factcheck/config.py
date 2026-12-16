@@ -87,6 +87,8 @@ class EvalsConfig(BaseModel):
     """Where the hand labelled eval sets live, relative to the working directory (spec 0005)."""
     runs_dir: Path = Path("evals/runs")
     """Where `evals run` writes one JSON record per run (git ignored, spec 0006)."""
+    baselines_dir: Path = Path("evals/baselines")
+    """Where `evals run --save-baseline` writes committed baseline scores, one folder per dataset ref."""
 
 
 def _is_odd(value: int) -> int:

@@ -23,8 +23,20 @@ from rich.text import Text
 from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
 from factcheck.evals.datasets import DATASET_NAMES, Dataset, DatasetInvalid, DatasetName, check_datasets, lock_new
 from factcheck.evals.harness import Plan, plan_for, run_eval, select_items, used_steps
-from factcheck.evals.scoring import CategoryScores, EvalStep, ExtractionScores, Ratio, VerificationScores
-from factcheck.evals.store import RunRecord, new_run_id, record_path, write_record
+from factcheck.evals.scoring import CategoryScores, EvalStep, ExtractionScores, Ratio, VerificationScores, deltas
+from factcheck.evals.store import (
+    BaselineInvalid,
+    FoundBaseline,
+    RunRecord,
+    SettingsSnapshot,
+    find_baseline,
+    for_step,
+    new_run_id,
+    read_baseline,
+    record_path,
+    save_baseline,
+    write_record,
+)
 from factcheck.llm import build_llm_client
 from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMResult
 from factcheck.logging import configure_logging
@@ -656,13 +668,24 @@ def with_fraction(ratio: Ratio) -> str:
     return f"{ratio_text(ratio.value)} ({fraction_text(ratio)})"
 
 
-def extraction_tables(scores: ExtractionScores) -> list[Table]:
-    metrics = Table(title="extraction")
-    for column in ("metric", "value", "n"):
-        metrics.add_column(column, justify="left" if column == "metric" else "right")
+def metrics_table(title: str, rows: list[tuple[str, str, str]], changes: dict[str, float | None] | None) -> Table:
+    """`(metric, value, n)` rows, plus a `delta` column when the run was compared with a baseline."""
+    table = Table(title=title)
+    columns = ["metric", "value", "n"] + (["delta"] if changes is not None else [])
+    for column in columns:
+        table.add_column(column, justify="left" if column == "metric" else "right")
+    for name, value, n in rows:
+        extra = [delta_text(changes.get(name))] if changes is not None else []
+        table.add_row(name, value, n, *extra)
+    return table
+
+
+def extraction_tables(scores: ExtractionScores, changes: dict[str, float | None] | None = None) -> list[Table]:
+    rows: list[tuple[str, str, str]] = []
     for name in EXTRACTION_RATIOS:
         ratio: Ratio = getattr(scores, name)
-        metrics.add_row(name, ratio_text(ratio.value), fraction_text(ratio))
+        rows.append((name, ratio_text(ratio.value), fraction_text(ratio)))
+    metrics = metrics_table("extraction", rows, changes)
     tables = [metrics]
     if scores.by_category:
         categories = Table(title="extraction by category")
@@ -685,14 +708,13 @@ def extraction_counts(scores: CategoryScores, selected: int) -> str:
     )
 
 
-def verification_tables(scores: VerificationScores) -> list[Table]:
-    metrics = Table(title="verification")
-    for column in ("metric", "value", "n"):
-        metrics.add_column(column, justify="left" if column == "metric" else "right")
+def verification_tables(scores: VerificationScores, changes: dict[str, float | None] | None = None) -> list[Table]:
+    rows: list[tuple[str, str, str]] = []
     for name in ("accuracy", "failure_rate", "unverifiable_rate", "labelled_unverifiable_rate"):
         ratio: Ratio = getattr(scores, name)
-        metrics.add_row(name, ratio_text(ratio.value), fraction_text(ratio))
-    metrics.add_row("mean_agreement", ratio_text(scores.mean_agreement), str(scores.verified))
+        rows.append((name, ratio_text(ratio.value), fraction_text(ratio)))
+    rows.append(("mean_agreement", ratio_text(scores.mean_agreement), str(scores.verified)))
+    metrics = metrics_table("verification", rows, changes)
 
     confusion = Table(title="confusion (rows: label, columns: outcome)")
     confusion.add_column("label")
@@ -739,6 +761,21 @@ def failed_item_steps(record: RunRecord) -> list[tuple[str, str]]:
 
 
 @dataclass
+class Comparison:
+    """One step of one run compared with one baseline (spec 0006, AC-15)."""
+
+    step: EvalStep
+    found: FoundBaseline | None
+    deltas: dict[str, float | None] = field(default_factory=dict[str, float | None])
+    notes: list[str] = field(default_factory=list[str])
+
+    def to_json(self) -> dict[str, Any] | None:
+        if self.found is None:
+            return None
+        return {"path": str(self.found.path), "deltas": self.deltas}
+
+
+@dataclass
 class EvalOutcome:
     """What one run produced for the screen, the JSON, and the exit code."""
 
@@ -746,11 +783,14 @@ class EvalOutcome:
     selected: int
     record_path: Path | None
     failed: list[tuple[str, str]]
+    comparisons: dict[EvalStep, Comparison] = field(default_factory=dict[EvalStep, Comparison])
     write_failed: bool = False
+    baseline_refused: bool = False
     baselines_saved: list[Path] = field(default_factory=list[Path])
 
     def to_json(self) -> dict[str, Any]:
         r = self.record
+        compared = {step: c.to_json() for step, c in self.comparisons.items()}
         return {
             "run_id": r.run_id,
             "record_path": str(self.record_path) if self.record_path else None,
@@ -759,13 +799,113 @@ class EvalOutcome:
             "aborted": r.aborted.model_dump(mode="json") if r.aborted else None,
             "extraction": r.extraction.model_dump(mode="json") if r.extraction else None,
             "verification": r.verification.model_dump(mode="json") if r.verification else None,
-            "compared": {"extract": None, "verify": None},
+            "compared": {"extract": compared.get("extract"), "verify": compared.get("verify")},
             "baselines_saved": [str(p) for p in self.baselines_saved],
         }
 
 
-def finish_run(record: RunRecord, *, selected: int, settings: Settings, json_out: bool) -> EvalOutcome:
-    """Write the record and print the run's tables (unless `--json`). Never raises for a write failure."""
+def delta_text(value: float | None) -> str:
+    """Two decimals with a forced sign (`+0.05`, `+0.00`), or `n/a`. No judgement of better or worse."""
+    if value is None:
+        return "n/a"
+    return f"{round(value, 2) + 0.0:+.2f}"  # `+ 0.0` turns -0.0 into 0.0, so no change reads +0.00
+
+
+def settings_notes(baseline: SettingsSnapshot, run: SettingsSnapshot) -> list[str]:
+    changed: list[str] = []
+    for step in sorted(baseline.keys() | run.keys()):
+        ours, theirs = run.get(step, {}), baseline.get(step, {})
+        for name in sorted(ours.keys() | theirs.keys()):
+            if ours.get(name) != theirs.get(name):
+                changed.append(f"{step}.{name} {theirs.get(name)} -> {ours.get(name)}")
+    return changed
+
+
+def compare_step(record: RunRecord, step: EvalStep, settings: Settings, against: FoundBaseline | None) -> Comparison:
+    if against is not None:
+        found = against
+    else:
+        found, warnings = find_baseline(record, step, settings.evals.baselines_dir)
+        for warning in warnings:
+            err.print(Text(f"warning: {warning}", style="yellow"), soft_wrap=True)
+    if found is None:
+        return Comparison(step, None)
+    b = found.baseline
+    scores = record.extraction if step == "extract" else record.verification
+    comparison = Comparison(step, found, deltas(scores, b.scores) if scores is not None else {})
+    if step == "verify" and b.k != record.k:
+        comparison.notes.append(f"note: k differs (baseline {b.k}, run {record.k})")
+    changed = settings_notes(b.settings, for_step(record.settings, step))
+    if changed:
+        comparison.notes.append(f"note: settings differ ({'; '.join(changed)})")
+    if record.filtered:
+        comparison.notes.append("note: deltas compare a subset with the full set")
+    return comparison
+
+
+def comparison_lines(record: RunRecord, comparison: Comparison) -> list[str]:
+    if comparison.found is None:
+        return [f"no baseline for {record.dataset_ref} {comparison.step}"]
+    b = comparison.found.baseline
+    header = (
+        f"compared with {comparison.found.path.name} · prompts {', '.join(b.prompts.values())}"
+        f" · models {', '.join(b.models.values())} · run {b.run_id}"
+    )
+    return [header, *comparison.notes]
+
+
+def incomplete_reason(record: RunRecord, failed_steps: int) -> str:
+    if record.aborted is not None:
+        return f"aborted at {record.aborted.step}"
+    if failed_steps:
+        return f"{failed_steps} item step{'' if failed_steps == 1 else 's'} failed"
+    return "filtered by --item"
+
+
+def save_baselines(outcome: EvalOutcome, settings: Settings, *, json_out: bool) -> None:
+    record = outcome.record
+    if not record.complete:
+        outcome.baseline_refused = True
+        reason = incomplete_reason(record, len(outcome.failed))
+        err.print(Text(f"{record.dataset_ref}: not saved as a baseline: run incomplete ({reason})", style="red"))
+        return
+    saved_on = datetime.now(UTC).date()
+    for step in record.steps:
+        try:
+            path, replaced = save_baseline(record, step, settings.evals.baselines_dir, saved_on)
+        except OSError as exc:
+            outcome.write_failed = True
+            err.print(Text(f"Cannot write the {step} baseline: {exc}", style="red"))
+            continue
+        outcome.baselines_saved.append(path)
+        if not json_out:
+            out.print(Text(f"{'replaced' if replaced else 'saved'} baseline {path}"))
+
+
+def print_step_tables(
+    record: RunRecord, step: EvalStep, tables: list[Table], heading: str, comparison: Comparison | None
+) -> None:
+    out.print(Text(heading, style="bold"))
+    if comparison is not None:
+        for line in comparison_lines(record, comparison):
+            out.print(Text(line))
+    for table in tables:
+        out.print(table)
+
+
+def finish_run(
+    record: RunRecord,
+    *,
+    selected: int,
+    settings: Settings,
+    json_out: bool,
+    save: bool,
+    against: FoundBaseline | None,
+) -> EvalOutcome:
+    """Write the record, compare with baselines, print the tables (unless `--json`), then save baselines.
+
+    Never raises for a write failure: it is recorded on the outcome and printed.
+    """
     outcome = EvalOutcome(record=record, selected=selected, record_path=None, failed=failed_item_steps(record))
     try:
         outcome.record_path = write_record(record, settings.evals.runs_dir)
@@ -775,43 +915,96 @@ def finish_run(record: RunRecord, *, selected: int, settings: Settings, json_out
     if record.aborted is not None:
         a = record.aborted
         err.print(Text(f"{record.dataset_ref}: run aborted at {a.step}: {a.error_type}: {a.message}", style="red"))
-    if json_out:
-        return outcome
+    for step in record.steps:
+        outcome.comparisons[step] = compare_step(record, step, settings, against)
 
-    if record.extraction is not None:
-        e = record.extraction
-        heading = (
-            f"extraction · {record.dataset_ref} ({record.prompts['extract']}, {record.models['extract']};"
-            f" judge {record.prompts['judge']}, {record.models['judge']})"
-        )
-        out.print(Text(heading, style="bold"))
-        for table in extraction_tables(e):
-            out.print(table)
-        out.print(Text(extraction_counts(e, selected)))
-    if record.verification is not None:
-        v = record.verification
-        heading = (
-            f"verification · {record.dataset_ref} ({record.prompts['verify']}, {record.models['verify']}, k={v.k})"
-        )
-        out.print(Text(heading, style="bold"))
-        for table in verification_tables(v):
-            out.print(table)
-        out.print(
-            Text(f"items {v.items} of {selected} · claims {v.claims} · verified {v.verified} · failed {v.failed}")
-        )
-    for item_id, error in outcome.failed:
-        out.print(Text(f"failed {item_id}: {error}", style="red"))
-    path = outcome.record_path or record_path(record, settings.evals.runs_dir)
-    status = run_status(record, len(outcome.failed))
-    out.print(Text(f"run {record.run_id} · {status} · record {path}{'' if outcome.record_path else ' (not written)'}"))
+    if not json_out:
+        if record.extraction is not None:
+            e = record.extraction
+            comparison = outcome.comparisons.get("extract")
+            heading = (
+                f"extraction · {record.dataset_ref} ({record.prompts['extract']}, {record.models['extract']};"
+                f" judge {record.prompts['judge']}, {record.models['judge']})"
+            )
+            tables = extraction_tables(e, comparison.deltas if comparison and comparison.found else None)
+            print_step_tables(record, "extract", tables, heading, comparison)
+            out.print(Text(extraction_counts(e, selected)))
+        if record.verification is not None:
+            v = record.verification
+            comparison = outcome.comparisons.get("verify")
+            heading = (
+                f"verification · {record.dataset_ref} ({record.prompts['verify']}, {record.models['verify']}, k={v.k})"
+            )
+            tables = verification_tables(v, comparison.deltas if comparison and comparison.found else None)
+            print_step_tables(record, "verify", tables, heading, comparison)
+            out.print(
+                Text(f"items {v.items} of {selected} · claims {v.claims} · verified {v.verified} · failed {v.failed}")
+            )
+        for item_id, error in outcome.failed:
+            out.print(Text(f"failed {item_id}: {error}", style="red"))
+
+    if save:
+        save_baselines(outcome, settings, json_out=json_out)
+    if not json_out:
+        path = outcome.record_path or record_path(record, settings.evals.runs_dir)
+        status = run_status(record, len(outcome.failed))
+        written = "" if outcome.record_path else " (not written)"
+        out.print(Text(f"run {record.run_id} · {status} · record {path}{written}"))
     return outcome
 
 
 def eval_exit_code(outcomes: Sequence[EvalOutcome]) -> int:
     for o in outcomes:
-        if o.failed or o.record.aborted is not None or o.write_failed:
+        if o.failed or o.record.aborted is not None or o.write_failed or o.baseline_refused:
             return 1
     return 0
+
+
+def baseline_problems(datasets: list[Dataset], settings: Settings, steps: list[EvalStep], filtered: bool) -> list[str]:
+    """Why `--save-baseline` is refused before any spend: a filter, an unlocked set, or an unlocked prompt."""
+    problems: list[str] = []
+    if filtered:
+        problems.append("--save-baseline needs a full run; drop --item")
+    problems += [
+        f"{d.ref} is unlocked; run `factcheck evals lock` before saving a baseline"
+        for d in datasets
+        if d.lock_state == "unlocked"
+    ]
+    lock = registry.load_lock()
+    problems += [
+        f"{prompt_id} is not in prompts/lock.json; run `factcheck prompts lock` before saving a baseline"
+        for prompt_id in (settings.prompt_id(name) for name in used_steps(steps))
+        if prompt_id not in lock
+    ]
+    return problems
+
+
+def against_or_exit(path: Path, datasets: list[Dataset], steps: list[EvalStep]) -> FoundBaseline:
+    """The `--against` baseline, checked before any spend: one set, one step, same ref, step, and fingerprint."""
+    if len(datasets) != 1 or len(steps) != 1:
+        err.print(
+            Text("--against needs exactly one set and one step: add --set and --step extract or verify", style="red")
+        )
+        raise typer.Exit(2)
+    try:
+        baseline = read_baseline(path)
+    except BaselineInvalid as exc:
+        err.print(Text(str(exc), style="red"), soft_wrap=True)
+        raise typer.Exit(2) from exc
+    dataset, step = datasets[0], steps[0]
+    problems = [
+        f"--against {path}: {what} is {theirs}, the run's is {ours}"
+        for what, theirs, ours in (
+            ("dataset_ref", baseline.dataset_ref, dataset.ref),
+            ("step", baseline.step, step),
+            ("fingerprint", baseline.fingerprint[:8], dataset.fingerprint[:8]),
+        )
+        if theirs != ours
+    ]
+    if problems:
+        print_problems(problems)
+        raise typer.Exit(2)
+    return FoundBaseline(path, baseline)
 
 
 @evals_app.command("run")
@@ -820,6 +1013,8 @@ def evals_run(
     step: str = typer.Option("all", "--step", help="Which step to score: extract, verify, or all."),
     # Typer needs `list` to make a repeatable option; the default is None, never a shared list.
     item_ids: list[str] | None = typer.Option(None, "--item", help="Only this item ID (repeatable)."),  # noqa: B008
+    save: bool = typer.Option(False, "--save-baseline", help="Save each step's scores as a baseline (full run)."),
+    against: str | None = typer.Option(None, "--against", help="Compare with this baseline file instead."),
     json_out: bool = typer.Option(False, "--json", help="Print one JSON array, one object per run, on stdout."),
 ) -> None:
     """Score the pipeline on the eval datasets and save a run record. Makes paid LLM calls."""
@@ -829,9 +1024,12 @@ def evals_run(
     wanted = set(item_ids) if item_ids else None
     datasets = filter_datasets_or_exit(checked_datasets_or_exit(settings, names), wanted)
     problems = eval_prompt_problems(settings, steps)
+    if save:
+        problems += baseline_problems(datasets, settings, steps, filtered=wanted is not None)
     if problems:
         print_problems(problems)
         raise typer.Exit(2)
+    against_found = against_or_exit(Path(against), datasets, steps) if against is not None else None
 
     async def go() -> list[EvalOutcome]:
         client = build_llm_client(settings)
@@ -850,7 +1048,10 @@ def evals_run(
                     settings=settings,
                 )
                 selected = len(select_items(dataset, wanted))
-                outcomes.append(finish_run(record, selected=selected, settings=settings, json_out=json_out))
+                outcome = finish_run(
+                    record, selected=selected, settings=settings, json_out=json_out, save=save, against=against_found
+                )
+                outcomes.append(outcome)
                 if record.aborted is not None:
                     break
         finally:

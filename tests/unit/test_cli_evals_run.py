@@ -13,7 +13,8 @@ from typer.testing import CliRunner
 
 from factcheck import cli
 from factcheck.cli import app
-from factcheck.config import ConfigError, Settings
+from factcheck.config import ConfigError, Settings, get_settings
+from factcheck.evals.datasets import lock_new
 from factcheck.evals.store import new_run_id
 from factcheck.llm.client import LLMRequestError, LLMTimeout
 from factcheck.llm.fake import FakeLLMClient, Responder
@@ -286,3 +287,155 @@ def test_run_id_is_utc_start_plus_set_with_a_suffix_when_taken(tmp_path: Path) -
 def test_runs_folder_is_git_ignored() -> None:
     ignore = (Path(__file__).parents[2] / ".gitignore").read_text().splitlines()
     assert "evals/runs/" in ignore
+
+
+# Baselines and comparison (AC-2, AC-14 to AC-17).
+
+
+def locked_root(root: Path, *, adversarial: bool = False) -> Path:
+    two_item_root(root, adversarial=adversarial)
+    lock_new(root)
+    return root
+
+
+def baselines(tmp_path: Path) -> list[str]:
+    return sorted(p.relative_to(tmp_path).as_posix() for p in (tmp_path / "evals" / "baselines").rglob("*.json"))
+
+
+def test_save_baseline_then_compare_on_the_next_run(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    locked_root(root)
+    use_fake(full_script())
+    first = runner.invoke(app, ["evals", "run", "--set", "seeded", "--save-baseline"])
+    assert first.exit_code == 0, first.output
+    assert baselines(tmp_path) == [
+        "evals/baselines/seeded@v1/extract__extract@v1_gpt-6.2-sol+judge@v1_gpt-6.2-sol.json",
+        "evals/baselines/seeded@v1/verify__verify@v1_gpt-6-luna_k3.json",
+    ]
+    assert "no baseline for seeded@v1 extract" in first.stdout
+    assert "saved baseline evals/baselines/seeded@v1/verify__verify@v1_gpt-6-luna_k3.json" in first.stdout
+
+    use_fake(full_script(verify={"Tobias Wren kept bees.": "SUPPORTED"}))
+    second = runner.invoke(app, ["evals", "run", "--set", "seeded", "--save-baseline"])
+    assert second.exit_code == 0, second.output
+    out = second.stdout
+    assert "compared with verify__verify@v1_gpt-6-luna_k3.json · prompts verify@v1 · models gpt-6-luna · run" in out
+    assert "delta" in out
+    assert "-0.14" in out  # accuracy 6/7 against 7/7
+    assert "+0.00" in out
+    assert "replaced baseline evals/baselines/seeded@v1/verify__verify@v1_gpt-6-luna_k3.json" in out
+
+
+def test_json_carries_deltas_and_saved_paths(root: Path, use_fake: FakeFactory) -> None:
+    locked_root(root)
+    use_fake(full_script())
+    assert runner.invoke(app, ["evals", "run", "--set", "seeded", "--save-baseline"]).exit_code == 0
+    result = runner.invoke(app, ["evals", "run", "--set", "seeded", "--json"])
+    assert result.exit_code == 0, result.output
+    (run,) = json.loads(result.stdout)
+    assert run["baselines_saved"] == []
+    verify = run["compared"]["verify"]
+    assert verify["path"] == "evals/baselines/seeded@v1/verify__verify@v1_gpt-6-luna_k3.json"
+    assert verify["deltas"]["accuracy"] == 0
+    assert set(run["compared"]["extract"]["deltas"]) >= {"recall", "precision", "span_located_rate"}
+
+
+def test_a_filtered_run_notes_the_subset(root: Path, use_fake: FakeFactory) -> None:
+    locked_root(root)
+    use_fake(full_script())
+    assert runner.invoke(app, ["evals", "run", "--set", "seeded", "--save-baseline"]).exit_code == 0
+    result = runner.invoke(app, ["evals", "run", "--item", "newton", "--step", "verify"])
+    assert result.exit_code == 0, result.output
+    assert "note: deltas compare a subset with the full set" in result.stdout
+    assert "· partial (filtered) ·" in result.stdout
+
+
+def test_a_k_change_is_noted(root: Path, use_fake: FakeFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    locked_root(root)
+    use_fake(full_script())
+    assert runner.invoke(app, ["evals", "run", "--step", "verify", "--save-baseline"]).exit_code == 0
+    monkeypatch.setenv("FACTCHECK_VOTES_K", "5")
+    monkeypatch.setenv("FACTCHECK_VERIFY__EFFORT", "low")
+    get_settings.cache_clear()  # the first invoke cached the old settings
+    result = runner.invoke(app, ["evals", "run", "--step", "verify"])
+    assert result.exit_code == 0, result.output
+    assert "note: k differs (baseline 3, run 5)" in result.stdout
+    assert "note: settings differ (verify.effort none -> low)" in result.stdout
+
+
+def test_an_incomplete_run_is_not_saved_and_exits_1(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    locked_root(root)
+    use_fake(full_script(extract={"Isaac Newton": LLMTimeout("slow")}))
+    result = runner.invoke(app, ["evals", "run", "--save-baseline"])
+    assert result.exit_code == 1
+    assert "seeded@v1: not saved as a baseline: run incomplete (1 item step failed)" in result.stderr
+    assert baselines(tmp_path) == []
+
+
+def test_save_refusals_before_spend(root: Path, use_fake: FakeFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_item_root(root)  # not locked
+    monkeypatch.setenv("FACTCHECK_ALLOW_UNLOCKED_PROMPTS", "true")
+    monkeypatch.setattr(cli.registry, "load_lock", lambda: {"extract@v1": "x", "verify@v1": "y"})
+    fake = use_fake(full_script())
+    result = runner.invoke(app, ["evals", "run", "--save-baseline", "--item", "curie"])
+    assert result.exit_code == 2
+    assert "--save-baseline needs a full run; drop --item" in result.stderr
+    assert "seeded@v1 is unlocked; run `factcheck evals lock` before saving a baseline" in result.stderr
+    assert "judge@v1 is not in prompts/lock.json" in result.stderr
+    assert fake.calls == []
+
+
+def test_against_is_refused_with_all_steps(root: Path, use_fake: FakeFactory) -> None:
+    locked_root(root)
+    fake = use_fake(full_script())
+    result = runner.invoke(app, ["evals", "run", "--against", "x.json"])
+    assert result.exit_code == 2
+    assert "--against needs exactly one set and one step" in result.stderr
+    assert fake.calls == []
+
+
+def test_against_a_missing_or_mismatched_file_exits_2(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    locked_root(root)
+    fake = use_fake(full_script())
+    missing = runner.invoke(app, ["evals", "run", "--step", "verify", "--against", "nope.json"])
+    assert missing.exit_code == 2
+    assert "cannot read baseline nope.json" in missing.stderr
+
+    assert runner.invoke(app, ["evals", "run", "--step", "verify", "--save-baseline"]).exit_code == 0
+    path = tmp_path / "evals" / "baselines" / "seeded@v1" / "verify__verify@v1_gpt-6-luna_k3.json"
+    data = json.loads(path.read_text())
+    data["fingerprint"] = "0" * 64
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps(data))
+    calls = len(fake.calls)
+    result = runner.invoke(app, ["evals", "run", "--step", "verify", "--against", str(other)])
+    assert result.exit_code == 2
+    assert "fingerprint is 00000000" in result.stderr
+    wrong_step = runner.invoke(app, ["evals", "run", "--step", "extract", "--against", str(path)])
+    assert wrong_step.exit_code == 2
+    assert "step is verify, the run's is extract" in wrong_step.stderr
+    assert len(fake.calls) == calls
+
+
+def test_against_uses_that_file(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    locked_root(root)
+    use_fake(full_script())
+    assert runner.invoke(app, ["evals", "run", "--step", "verify", "--save-baseline"]).exit_code == 0
+    path = tmp_path / "evals" / "baselines" / "seeded@v1" / "verify__verify@v1_gpt-6-luna_k3.json"
+    moved = tmp_path / "kept.json"
+    path.rename(moved)
+    result = runner.invoke(app, ["evals", "run", "--step", "verify", "--against", str(moved), "--json"])
+    assert result.exit_code == 0, result.output
+    (run,) = json.loads(result.stdout)
+    assert run["compared"]["verify"]["path"] == str(moved)
+
+
+def test_a_corrupt_baseline_warns_but_the_run_goes_on(root: Path, tmp_path: Path, use_fake: FakeFactory) -> None:
+    locked_root(root)
+    use_fake(full_script())
+    folder = tmp_path / "evals" / "baselines" / "seeded@v1"
+    folder.mkdir(parents=True)
+    (folder / "verify__broken.json").write_text("{")
+    result = runner.invoke(app, ["evals", "run", "--step", "verify"])
+    assert result.exit_code == 0, result.output
+    assert "warning: skipped" in result.stderr
+    assert "no baseline for seeded@v1 verify" in result.stdout
