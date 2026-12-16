@@ -77,6 +77,8 @@ class LLMConfig(BaseModel):
 class EvalsConfig(BaseModel):
     datasets_dir: Path = Path("evals/datasets")
     """Where the hand labelled eval sets live, relative to the working directory (spec 0005)."""
+    runs_dir: Path = Path("evals/runs")
+    """Where `evals run` writes one JSON record per run (git ignored, spec 0006)."""
 
 
 def _is_odd(value: int) -> int:

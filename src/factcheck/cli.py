@@ -7,9 +7,11 @@ import asyncio
 import json
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import typer
 from pydantic import ValidationError
@@ -20,6 +22,9 @@ from rich.text import Text
 
 from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
 from factcheck.evals.datasets import DATASET_NAMES, Dataset, DatasetInvalid, DatasetName, check_datasets, lock_new
+from factcheck.evals.harness import Plan, plan_for, run_eval, select_items, used_steps
+from factcheck.evals.scoring import EvalStep, Ratio, VerificationScores
+from factcheck.evals.store import RunRecord, new_run_id, record_path, write_record
 from factcheck.llm import build_llm_client
 from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMResult
 from factcheck.logging import configure_logging
@@ -32,7 +37,7 @@ from factcheck.prompts.registry import PromptError, registry, render
 app = typer.Typer(no_args_is_help=True, help="Fact check articles with LLM voting.")
 prompts_app = typer.Typer(no_args_is_help=True, help="Manage versioned prompt files.")
 app.add_typer(prompts_app, name="prompts")
-evals_app = typer.Typer(no_args_is_help=True, help="Check and lock the hand labelled eval datasets.")
+evals_app = typer.Typer(no_args_is_help=True, help="Check, lock, and score against the hand labelled eval datasets.")
 app.add_typer(evals_app, name="evals")
 
 out = Console()
@@ -567,3 +572,248 @@ def evals_lock(set_name: str | None = typer.Option(None, "--set", help=SET_HELP)
         out.print(Text(f"locked {ref} (fingerprint {fingerprint[:8]})"))
     if not added:
         out.print("nothing to lock")
+
+
+# `evals run` (spec 0006)
+
+STEP_CHOICES: dict[str, list[EvalStep]] = {"verify": ["verify"]}
+PROBE_VARIABLES: dict[StepName, dict[str, Any]] = {"verify": {"claim_text": "x"}}
+"""Variables that render each prompt once before any spend, so a missing or stale prompt costs nothing."""
+
+
+def eval_steps_or_exit(step: str) -> list[EvalStep]:
+    steps = STEP_CHOICES.get(step)
+    if steps is None:
+        err.print(Text(f"Unknown step {step!r}; expected one of: {', '.join(STEP_CHOICES)}"), style="red")
+        raise typer.Exit(2)
+    return steps
+
+
+def checked_datasets_or_exit(settings: Settings, names: list[DatasetName] | None) -> list[Dataset]:
+    root = settings.evals.datasets_dir
+    datasets, problems = check_datasets(root, names, max_article_chars=settings.extract.max_article_chars)
+    print_problems(problems)
+    if problems:
+        raise typer.Exit(2)
+    if not datasets:
+        err.print(Text(f"no datasets found in {root.resolve()}", style="red"))
+        raise typer.Exit(2)
+    return datasets
+
+
+def filter_datasets_or_exit(datasets: list[Dataset], item_ids: set[str] | None) -> list[Dataset]:
+    """With `--item`, keep the sets holding at least one of them; an ID in none of the chosen sets exits 2."""
+    if item_ids is None:
+        return datasets
+    known = {i.id for d in datasets for i in d.items}
+    unknown = sorted(item_ids - known)
+    if unknown:
+        sets = ", ".join(d.ref for d in datasets)
+        err.print(Text(f"--item {', '.join(unknown)}: not in the chosen sets ({sets})", style="red"))
+        raise typer.Exit(2)
+    return [d for d in datasets if select_items(d, item_ids)]
+
+
+def eval_prompt_problems(settings: Settings, steps: list[EvalStep]) -> list[str]:
+    """Problems with the prompts the chosen steps use: a changed locked file, a missing file, or an unlocked one."""
+    used: dict[StepName, str] = {name: settings.prompt_id(name) for name in used_steps(steps)}
+    problems = [p for p in registry.check_lock() if p.split(":", 1)[0] in used.values()]
+    if problems:
+        return problems
+    for name, prompt_id in used.items():
+        try:
+            render(prompt_id, allow_unlocked=settings.allow_unlocked_prompts, **PROBE_VARIABLES[name])
+        except PromptError as exc:
+            problems.append(str(exc))
+    return problems
+
+
+def plan_line(ref: str, plan: Plan, steps: list[EvalStep]) -> str:
+    parts: list[str] = []
+    if "extract" in steps:
+        parts += [f"{plan.extract} extract", f"{plan.judge} judge"]
+    if "verify" in steps:
+        parts.append(f"{plan.verify} verify at k={plan.k}")
+    return f"{ref} · {plan.items} items · up to {plan.total} calls before retries ({', '.join(parts)})"
+
+
+def ratio_text(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.2f}"
+
+
+def fraction_text(ratio: Ratio) -> str:
+    return f"{ratio.num}/{ratio.den}"
+
+
+def verification_tables(scores: VerificationScores) -> list[Table]:
+    metrics = Table(title="verification")
+    for column in ("metric", "value", "n"):
+        metrics.add_column(column, justify="left" if column == "metric" else "right")
+    for name in ("accuracy", "failure_rate", "unverifiable_rate", "labelled_unverifiable_rate"):
+        ratio: Ratio = getattr(scores, name)
+        metrics.add_row(name, ratio_text(ratio.value), fraction_text(ratio))
+    metrics.add_row("mean_agreement", ratio_text(scores.mean_agreement), str(scores.verified))
+
+    confusion = Table(title="confusion (rows: label, columns: outcome)")
+    confusion.add_column("label")
+    for outcome in ("supported", "refuted", "unverifiable", "failed"):
+        confusion.add_column(outcome, justify="right")
+    for label, row in scores.confusion.items():
+        confusion.add_row(label, *(str(n) for n in row.values()))
+
+    agreement = Table(title="accuracy by agreement")
+    for column in ("agreement", "accuracy", "n"):
+        agreement.add_column(column, justify="left" if column == "agreement" else "right")
+    for level in scores.by_agreement:
+        agreement.add_row(level.level, ratio_text(level.accuracy.value), fraction_text(level.accuracy))
+
+    tables = [metrics, confusion, agreement]
+    if scores.refuted_by_seed_kind:
+        seeds = Table(title="seeded claims predicted refuted, by seed kind")
+        for column in ("seed kind", "refuted", "n"):
+            seeds.add_column(column, justify="left" if column == "seed kind" else "right")
+        for kind, ratio in scores.refuted_by_seed_kind.items():
+            seeds.add_row(kind, ratio_text(ratio.value), fraction_text(ratio))
+        tables.append(seeds)
+    return tables
+
+
+def run_status(record: RunRecord, failed_steps: int) -> str:
+    if record.aborted is not None:
+        return "aborted"
+    if record.complete:
+        return "complete"
+    if record.filtered and not failed_steps:
+        return "partial (filtered)"
+    return "incomplete"
+
+
+def failed_item_steps(record: RunRecord) -> list[tuple[str, str]]:
+    """`(item_id, "<step> <ErrorType>: <message>")` for every failed item step."""
+    failed: list[tuple[str, str]] = []
+    for item in record.items:
+        for error in (item.verification_error,):
+            if error is not None:
+                failed.append((item.item_id, f"{error.step} {error.error_type}: {error.message}"))
+    return failed
+
+
+@dataclass
+class EvalOutcome:
+    """What one run produced for the screen, the JSON, and the exit code."""
+
+    record: RunRecord
+    selected: int
+    record_path: Path | None
+    failed: list[tuple[str, str]]
+    write_failed: bool = False
+    baselines_saved: list[Path] = field(default_factory=list[Path])
+
+    def to_json(self) -> dict[str, Any]:
+        r = self.record
+        return {
+            "run_id": r.run_id,
+            "record_path": str(self.record_path) if self.record_path else None,
+            "complete": r.complete,
+            "filtered": r.filtered,
+            "aborted": r.aborted.model_dump(mode="json") if r.aborted else None,
+            "extraction": None,
+            "verification": r.verification.model_dump(mode="json") if r.verification else None,
+            "compared": {"extract": None, "verify": None},
+            "baselines_saved": [str(p) for p in self.baselines_saved],
+        }
+
+
+def finish_run(record: RunRecord, *, selected: int, settings: Settings, json_out: bool) -> EvalOutcome:
+    """Write the record and print the run's tables (unless `--json`). Never raises for a write failure."""
+    outcome = EvalOutcome(record=record, selected=selected, record_path=None, failed=failed_item_steps(record))
+    try:
+        outcome.record_path = write_record(record, settings.evals.runs_dir)
+    except OSError as exc:
+        outcome.write_failed = True
+        err.print(Text(f"Cannot write the run record: {exc}", style="red"))
+    if record.aborted is not None:
+        a = record.aborted
+        err.print(Text(f"{record.dataset_ref}: run aborted at {a.step}: {a.error_type}: {a.message}", style="red"))
+    if json_out:
+        return outcome
+
+    if record.verification is not None:
+        v = record.verification
+        heading = (
+            f"verification · {record.dataset_ref} ({record.prompts['verify']}, {record.models['verify']}, k={v.k})"
+        )
+        out.print(Text(heading, style="bold"))
+        for table in verification_tables(v):
+            out.print(table)
+        out.print(
+            Text(f"items {v.items} of {selected} · claims {v.claims} · verified {v.verified} · failed {v.failed}")
+        )
+    for item_id, error in outcome.failed:
+        out.print(Text(f"failed {item_id}: {error}", style="red"))
+    path = outcome.record_path or record_path(record, settings.evals.runs_dir)
+    status = run_status(record, len(outcome.failed))
+    out.print(Text(f"run {record.run_id} · {status} · record {path}{'' if outcome.record_path else ' (not written)'}"))
+    return outcome
+
+
+def eval_exit_code(outcomes: Sequence[EvalOutcome]) -> int:
+    for o in outcomes:
+        if o.failed or o.record.aborted is not None or o.write_failed:
+            return 1
+    return 0
+
+
+@evals_app.command("run")
+def evals_run(
+    set_name: str | None = typer.Option(None, "--set", help=SET_HELP),
+    step: str = typer.Option("verify", "--step", help="Which step to score: verify."),
+    # Typer needs `list` to make a repeatable option; the default is None, never a shared list.
+    item_ids: list[str] | None = typer.Option(None, "--item", help="Only this item ID (repeatable)."),  # noqa: B008
+    json_out: bool = typer.Option(False, "--json", help="Print one JSON array, one object per run, on stdout."),
+) -> None:
+    """Score the pipeline on the eval datasets and save a run record. Makes paid LLM calls."""
+    settings = _settings()
+    names = dataset_names_or_exit(set_name)
+    steps = eval_steps_or_exit(step)
+    wanted = set(item_ids) if item_ids else None
+    datasets = filter_datasets_or_exit(checked_datasets_or_exit(settings, names), wanted)
+    problems = eval_prompt_problems(settings, steps)
+    if problems:
+        print_problems(problems)
+        raise typer.Exit(2)
+
+    async def go() -> list[EvalOutcome]:
+        client = build_llm_client(settings)
+        outcomes: list[EvalOutcome] = []
+        try:
+            for dataset in datasets:
+                err.print(Text(plan_line(dataset.ref, plan_for(dataset, steps, wanted, settings.votes_k), steps)))
+                now = datetime.now(UTC)
+                record = await run_eval(
+                    dataset,
+                    run_id=new_run_id(settings.evals.runs_dir, dataset.name, now),
+                    started_at=now,
+                    steps=steps,
+                    item_ids=wanted,
+                    client=client,
+                    settings=settings,
+                )
+                selected = len(select_items(dataset, wanted))
+                outcomes.append(finish_run(record, selected=selected, settings=settings, json_out=json_out))
+                if record.aborted is not None:
+                    break
+        finally:
+            await client.aclose()
+        return outcomes
+
+    try:
+        outcomes = asyncio.run(go())
+    except ConfigError as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    if json_out:
+        typer.echo(json.dumps([o.to_json() for o in outcomes], indent=2, ensure_ascii=False))
+    code = eval_exit_code(outcomes)
+    if code:
+        raise typer.Exit(code)
