@@ -17,7 +17,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 4 | Claim verification with voting | Release 1 | done |
 | 5 | Report synthesis & CLI run | Release 1 | done |
 | 6 | Eval datasets | Release 2 | done |
-| 7 | Eval harness & scoring | Release 2 | in-progress |
+| 7 | Eval harness & scoring | Release 2 | done |
 | 8 | Data model | Release 3 | planned |
 | 9 | Job queue & outbox | Release 3 | planned |
 | 10 | Resumable pipeline worker | Release 3 | planned |
@@ -105,7 +105,7 @@ spec [0005](../specs/0005-eval-datasets/index.md) · code in `src/factcheck/eval
 - [x] Verify it: `/check verify eval datasets`
 - [x] Test it: `/test eval datasets`
 
-### 7. Eval harness & scoring · in-progress
+### 7. Eval harness & scoring · done
 One command scores extraction and verification on the datasets, and stores scores with prompt versions and model IDs. Matching extracted claims against expected claims is the real decision here.
 **Done when:** a run reports extraction recall, precision, atomicity, and span located rate, plus verification accuracy, confusion matrix, unverifiable rate, and accuracy by agreement level; baseline scores are saved per prompt version.
 spec [0006](../specs/0006-eval-harness-scoring/index.md) · code in `src/factcheck/evals/` (`harness.py`, `judge.py`, `scoring.py`, `store.py`) and `factcheck evals run` in `src/factcheck/cli.py`
@@ -115,8 +115,8 @@ spec [0006](../specs/0006-eval-harness-scoring/index.md) · code in `src/factche
   - [x] Extraction eval: `judge` step and locked `judge@v1`, validated judge map with one retry, extraction scores with per category breakdown (AC-4 to AC-8, AC-11, AC-18 to AC-21)
   - [x] Baselines and comparison: `--save-baseline`, `--against`, baseline selection and deltas (AC-2, AC-14 to AC-17)
   - [x] Live check, then first baselines committed for `seeded@v1` and `adversarial@v1` (AC-21, AC-22)
-- [ ] Verify it: `/check verify eval harness & scoring`
-- [ ] Test it: `/test eval harness & scoring`
+- [x] Verify it: `/check verify eval harness & scoring`
+- [x] Test it: `/test eval harness & scoring`
 
 ## Release 3: Async service (M2)
 

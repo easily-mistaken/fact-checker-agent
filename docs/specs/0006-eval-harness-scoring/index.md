@@ -1,7 +1,7 @@
 # 0006. Eval harness with an LLM judge for claim matching and code computed scores
 
 **Date**: 2026-12-16
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
