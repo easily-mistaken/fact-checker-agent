@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from factcheck.evals.datasets import LockState
-from factcheck.evals.scoring import EvalStep, ItemRun, StepError, VerificationScores
+from factcheck.evals.scoring import EvalStep, ExtractionScores, ItemRun, StepError, VerificationScores
 
 type SettingValue = str | int | float | None
 type SettingsSnapshot = dict[str, dict[str, SettingValue]]
@@ -40,6 +40,7 @@ class RunRecord(BaseModel):
     tokens_out: int
     items: list[ItemRun]
     """Sorted by `item_id`."""
+    extraction: ExtractionScores | None
     verification: VerificationScores | None
 
 

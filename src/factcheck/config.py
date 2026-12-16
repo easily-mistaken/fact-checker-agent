@@ -13,10 +13,10 @@ from pydantic.types import NonNegativeInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 type Effort = Literal["none", "low", "medium", "high"]
-type StepName = Literal["extract", "verify", "synth", "ping"]
+type StepName = Literal["extract", "verify", "synth", "judge", "ping"]
 type PromptVersion = Annotated[str, Field(pattern=r"^v[1-9][0-9]*$")]
 
-STEPS: tuple[StepName, ...] = ("extract", "verify", "synth", "ping")
+STEPS: tuple[StepName, ...] = ("extract", "verify", "synth", "judge", "ping")
 
 
 class ConfigError(Exception):
@@ -60,6 +60,14 @@ class SynthStep(StepConfig):
     max_output_tokens: PositiveInt = 1000
 
 
+class JudgeStep(StepConfig):
+    """The eval judge that maps extracted claims to labelled ones (spec 0006). Never used by the pipeline."""
+
+    model: str = "gpt-6.2-sol"
+    effort: Effort | None = "low"
+    max_output_tokens: PositiveInt = 4000
+
+
 class PingStep(StepConfig):
     """Model and effort default to the verify step's (filled in by `Settings`)."""
 
@@ -101,6 +109,7 @@ class Settings(BaseSettings):
     extract: ExtractStep = ExtractStep()
     verify: VerifyStep = VerifyStep()
     synth: SynthStep = SynthStep()
+    judge: JudgeStep = JudgeStep()
     ping: PingStep = PingStep()
 
     votes_k: Annotated[PositiveInt, AfterValidator(_is_odd)] = 3

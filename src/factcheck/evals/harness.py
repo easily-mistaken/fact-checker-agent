@@ -14,10 +14,21 @@ import structlog
 
 from factcheck.config import Settings, StepName
 from factcheck.evals.datasets import Dataset, Item
-from factcheck.evals.scoring import CallStep, EvalStep, ItemRun, StepError, verification_scores
+from factcheck.evals.judge import JudgeInvalid, JudgeRecord, judge_item
+from factcheck.evals.scoring import (
+    CallStep,
+    ClaimMatch,
+    EvalStep,
+    ItemRun,
+    StepError,
+    extraction_scores,
+    match_claims,
+    verification_scores,
+)
 from factcheck.evals.store import RunRecord, SettingsSnapshot
 from factcheck.llm.client import LLMClient, LLMError, LLMRequestError
-from factcheck.models import Claim, VerificationResult
+from factcheck.models import Claim, ExtractionResult, VerificationResult
+from factcheck.pipeline.extract import ArticleInputError, extract_claims
 from factcheck.pipeline.verify import verify_claims
 from factcheck.prompts.registry import PromptError
 
@@ -56,6 +67,8 @@ def plan_for(dataset: Dataset, steps: Collection[EvalStep], item_ids: Collection
 def used_steps(steps: Collection[EvalStep]) -> list[StepName]:
     """The settings steps the chosen eval steps call: extract also calls the judge."""
     used: list[StepName] = []
+    if "extract" in steps:
+        used.extend(("extract", "judge"))
     if "verify" in steps:
         used.append("verify")
     return used
@@ -67,6 +80,9 @@ def settings_snapshot(settings: Settings, steps: Collection[EvalStep]) -> Settin
     for name in used_steps(steps):
         cfg = settings.step(name)
         snapshot[name] = {"effort": cfg.effort, "max_output_tokens": cfg.max_output_tokens}
+    if "extract" in snapshot:
+        snapshot["extract"]["fuzzy_min_score"] = settings.extract.fuzzy_min_score
+        snapshot["extract"]["fuzzy_min_quote_chars"] = settings.extract.fuzzy_min_quote_chars
     return snapshot
 
 
@@ -100,6 +116,10 @@ class _Abort(Exception):
 @dataclass
 class _ItemState:
     item: Item
+    extraction: ExtractionResult | None = None
+    judge: JudgeRecord | None = None
+    matches: list[ClaimMatch] = field(default_factory=list[ClaimMatch])
+    extraction_error: StepError | None = None
     verification: VerificationResult | None = None
     verification_error: StepError | None = None
     finished: set[EvalStep] = field(default_factory=set[EvalStep])
@@ -109,6 +129,10 @@ class _ItemState:
             item_id=self.item.id,
             article_id=self.item.article_id,
             category=self.item.category,
+            extraction=self.extraction,
+            judge=self.judge,
+            matches=self.matches,
+            extraction_error=self.extraction_error,
             verification=self.verification,
             verification_error=self.verification_error,
         )
@@ -117,6 +141,33 @@ class _ItemState:
 def _step_error(step: CallStep, exc: Exception) -> StepError:
     log.warning("evals.item_step_failed", step=step, error_type=type(exc).__name__)
     return StepError(step=step, error_type=type(exc).__name__, message=str(exc))
+
+
+async def _extract(state: _ItemState, *, client: LLMClient, settings: Settings) -> None:
+    """Extract with the real pipeline, then judge (skipped for zero claims) and match. A failure fails the step."""
+    item = state.item
+    with structlog.contextvars.bound_contextvars(item_id=item.id, article_id=item.article_id):
+        try:
+            extraction = await extract_claims(item.article_text, client=client, settings=settings)
+        except LLMRequestError as exc:
+            raise _Abort("extract", exc) from exc
+        except (LLMError, ArticleInputError, PromptError) as exc:
+            state.extraction_error = _step_error("extract", exc)
+            state.finished.add("extract")
+            return
+        state.extraction = extraction
+        if extraction.claims:
+            try:
+                judged = await judge_item(item, extraction, client=client, settings=settings)
+            except LLMRequestError as exc:
+                raise _Abort("judge", exc) from exc
+            except (LLMError, JudgeInvalid, PromptError) as exc:
+                state.extraction_error = _step_error("judge", exc)
+                state.finished.add("extract")
+                return
+            state.judge = judged
+            state.matches = match_claims(item, extraction, judged.answer)
+        state.finished.add("extract")
 
 
 async def _verify(state: _ItemState, *, client: LLMClient, settings: Settings) -> None:
@@ -131,6 +182,12 @@ async def _verify(state: _ItemState, *, client: LLMClient, settings: Settings) -
         except (LLMError, ValueError, PromptError) as exc:
             state.verification_error = _step_error("verify", exc)
         state.finished.add("verify")
+
+
+def _tokens(run: ItemRun) -> tuple[int, int]:
+    """Tokens the provider reported for one item's extraction, judge, and verification."""
+    parts = [r for r in (run.extraction, run.judge, run.verification) if r is not None]
+    return sum(r.tokens_in for r in parts), sum(r.tokens_out for r in parts)
 
 
 def _first_abort(group: BaseExceptionGroup[_Abort]) -> _Abort:
@@ -171,6 +228,8 @@ async def run_eval(
         try:
             async with asyncio.TaskGroup() as group:
                 for state in states:
+                    if "extract" in chosen:
+                        group.create_task(_extract(state, client=client, settings=settings))
                     if "verify" in chosen:
                         group.create_task(_verify(state, client=client, settings=settings))
         except* _Abort as caught:
@@ -180,6 +239,11 @@ async def run_eval(
 
         finished = [s for s in states if s.finished.issuperset(chosen)]
         items = sorted((s.to_run() for s in finished), key=lambda r: r.item_id)
+        extraction = (
+            extraction_scores(items, dataset)
+            if "extract" in chosen and any(i.extract_completed for i in items)
+            else None
+        )
         verification = (
             verification_scores(items, dataset, k)
             if "verify" in chosen and any(i.verify_completed for i in items)
@@ -189,10 +253,11 @@ async def run_eval(
             aborted is None
             and item_ids is None
             and len(items) == len(states)
+            and all(i.extract_completed for i in items if "extract" in chosen)
             and all(i.verify_completed for i in items if "verify" in chosen)
         )
-        tokens_in = sum(i.verification.tokens_in for i in items if i.verification)
-        tokens_out = sum(i.verification.tokens_out for i in items if i.verification)
+        tokens_in = sum(_tokens(i)[0] for i in items)
+        tokens_out = sum(_tokens(i)[1] for i in items)
         log.info(
             "evals.run_finished",
             complete=complete,
@@ -219,5 +284,6 @@ async def run_eval(
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             items=items,
+            extraction=extraction,
             verification=verification,
         )

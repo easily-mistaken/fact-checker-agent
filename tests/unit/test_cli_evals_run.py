@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from eval_run_support import two_item_root, verify_responder
+from eval_run_support import full_script, two_item_root, verify_responder
 from evals_support import SEEDED_LABELS, write_item
 from typer.testing import CliRunner
 
@@ -15,7 +15,7 @@ from factcheck import cli
 from factcheck.cli import app
 from factcheck.config import ConfigError, Settings
 from factcheck.evals.store import new_run_id
-from factcheck.llm.client import LLMRequestError
+from factcheck.llm.client import LLMRequestError, LLMTimeout
 from factcheck.llm.fake import FakeLLMClient, Responder
 from factcheck.prompts.registry import PromptRegistry
 
@@ -151,6 +151,46 @@ def test_sets_run_in_order_one_record_each(root: Path, tmp_path: Path, use_fake:
     runs = json.loads(result.stdout)
     assert [r["run_id"].split("-", 1)[1] for r in runs] == ["seeded", "adversarial"]
     assert len(records(tmp_path)) == 2
+
+
+def test_all_steps_is_the_default(root: Path, use_fake: FakeFactory) -> None:
+    two_item_root(root, adversarial=True)
+    fake = use_fake(full_script())
+    result = runner.invoke(app, ["evals", "run"])
+    assert result.exit_code == 0, result.output
+    assert "seeded@v1 · 2 items · up to 25 calls before retries (2 extract, 2 judge, 21 verify at k=3)" in result.stderr
+    assert "adversarial@v1 · 1 items · up to 8 calls before retries (1 extract, 1 judge, 6 verify at k=3)" in (
+        result.stderr
+    )
+    assert {c.prompt_id for c in fake.calls} == {"extract@v1", "judge@v1", "verify@v1"}
+    out = result.stdout
+    assert "extraction · seeded@v1 (extract@v1, gpt-6.2-sol; judge judge@v1, gpt-6.2-sol)" in out
+    assert "items 2 of 2 · extracted 7 · expected 6 · traps 0 · extras 1 · duplicate matches 1" in out
+    assert "extraction by category" in out
+    assert "opinion_as_fact" in out
+    assert "0.33 (1/3)" in out
+    assert out.count("· complete ·") == 2
+
+
+def test_extract_step_json(root: Path, use_fake: FakeFactory) -> None:
+    two_item_root(root)
+    fake = use_fake(full_script())
+    result = runner.invoke(app, ["evals", "run", "--step", "extract", "--json"])
+    assert result.exit_code == 0, result.output
+    (run,) = json.loads(result.stdout)
+    assert run["verification"] is None
+    assert run["extraction"]["recall"] == {"num": 6, "den": 7, "value": 6 / 7}
+    assert run["extraction"]["by_category"] == {}
+    assert all(c.prompt_id != "verify@v1" for c in fake.calls)
+
+
+def test_a_failed_judge_is_listed_and_exits_1(root: Path, use_fake: FakeFactory) -> None:
+    two_item_root(root)
+    use_fake(full_script(extract={"Isaac Newton": LLMTimeout("slow")}))
+    result = runner.invoke(app, ["evals", "run"])
+    assert result.exit_code == 1
+    assert "failed newton: extract LLMTimeout: slow" in result.stdout
+    assert "items 1 of 2 · extracted" in result.stdout
 
 
 # Refusals before any spend (AC-2): exit 2 and zero calls.

@@ -23,7 +23,7 @@ from rich.text import Text
 from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
 from factcheck.evals.datasets import DATASET_NAMES, Dataset, DatasetInvalid, DatasetName, check_datasets, lock_new
 from factcheck.evals.harness import Plan, plan_for, run_eval, select_items, used_steps
-from factcheck.evals.scoring import EvalStep, Ratio, VerificationScores
+from factcheck.evals.scoring import CategoryScores, EvalStep, ExtractionScores, Ratio, VerificationScores
 from factcheck.evals.store import RunRecord, new_run_id, record_path, write_record
 from factcheck.llm import build_llm_client
 from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMResult
@@ -67,14 +67,14 @@ class PingOutcome:
 
 
 def ping_targets(settings: Settings, *, all_models: bool) -> list[tuple[list[StepName], StepConfig]]:
-    """The ping step alone, or one target per distinct model across extract, verify, and synth.
+    """The ping step alone, or one target per distinct model across extract, verify, synth, and judge.
 
     With `all_models`, each model is pinged with the effort and output cap of the first step using it.
     """
     if not all_models:
         return [(["ping"], settings.step("ping"))]
     targets: dict[str, tuple[list[StepName], StepConfig]] = {}
-    for name in ("extract", "verify", "synth"):
+    for name in ("extract", "verify", "synth", "judge"):
         cfg = settings.step(name)
         targets.setdefault(cfg.model, ([], cfg))[0].append(name)
     return list(targets.values())
@@ -107,7 +107,7 @@ async def run_pings(client: LLMClient, settings: Settings, *, all_models: bool) 
 @app.command()
 def ping(
     all_models: bool = typer.Option(
-        False, "--all-models", help="Ping every distinct model used by extract, verify, and synth."
+        False, "--all-models", help="Ping every distinct model used by extract, verify, synth, and judge."
     ),
 ) -> None:
     """Make one typed call through the real adapter and show what came back."""
@@ -576,8 +576,12 @@ def evals_lock(set_name: str | None = typer.Option(None, "--set", help=SET_HELP)
 
 # `evals run` (spec 0006)
 
-STEP_CHOICES: dict[str, list[EvalStep]] = {"verify": ["verify"]}
-PROBE_VARIABLES: dict[StepName, dict[str, Any]] = {"verify": {"claim_text": "x"}}
+STEP_CHOICES: dict[str, list[EvalStep]] = {"extract": ["extract"], "verify": ["verify"], "all": ["extract", "verify"]}
+PROBE_VARIABLES: dict[StepName, dict[str, Any]] = {
+    "extract": {"article_text": "x"},
+    "judge": {"article_text": "x", "expected": [], "traps": [], "extracted": []},
+    "verify": {"claim_text": "x"},
+}
 """Variables that render each prompt once before any spend, so a missing or stale prompt costs nothing."""
 
 
@@ -645,6 +649,42 @@ def fraction_text(ratio: Ratio) -> str:
     return f"{ratio.num}/{ratio.den}"
 
 
+EXTRACTION_RATIOS = ("recall", "precision", "trap_rate", "atomicity", "coreference", "span_located_rate")
+
+
+def with_fraction(ratio: Ratio) -> str:
+    return f"{ratio_text(ratio.value)} ({fraction_text(ratio)})"
+
+
+def extraction_tables(scores: ExtractionScores) -> list[Table]:
+    metrics = Table(title="extraction")
+    for column in ("metric", "value", "n"):
+        metrics.add_column(column, justify="left" if column == "metric" else "right")
+    for name in EXTRACTION_RATIOS:
+        ratio: Ratio = getattr(scores, name)
+        metrics.add_row(name, ratio_text(ratio.value), fraction_text(ratio))
+    tables = [metrics]
+    if scores.by_category:
+        categories = Table(title="extraction by category")
+        categories.add_column("category")
+        categories.add_column("items", justify="right")
+        for name in EXTRACTION_RATIOS:
+            categories.add_column(name, justify="right")
+        for category, c in scores.by_category.items():
+            ratios: list[Ratio] = [getattr(c, name) for name in EXTRACTION_RATIOS]
+            categories.add_row(category, str(c.items), *(with_fraction(r) for r in ratios))
+        tables.append(categories)
+    return tables
+
+
+def extraction_counts(scores: CategoryScores, selected: int) -> str:
+    return (
+        f"items {scores.items} of {selected} · extracted {scores.extracted} · expected {scores.expected}"
+        f" · traps {scores.traps} · extras {scores.extras} · duplicate matches {scores.duplicate_matches}"
+        f" · required keys {scores.required_keys} · optional keys matched {scores.optional_keys_matched}"
+    )
+
+
 def verification_tables(scores: VerificationScores) -> list[Table]:
     metrics = Table(title="verification")
     for column in ("metric", "value", "n"):
@@ -692,7 +732,7 @@ def failed_item_steps(record: RunRecord) -> list[tuple[str, str]]:
     """`(item_id, "<step> <ErrorType>: <message>")` for every failed item step."""
     failed: list[tuple[str, str]] = []
     for item in record.items:
-        for error in (item.verification_error,):
+        for error in (item.extraction_error, item.verification_error):
             if error is not None:
                 failed.append((item.item_id, f"{error.step} {error.error_type}: {error.message}"))
     return failed
@@ -717,7 +757,7 @@ class EvalOutcome:
             "complete": r.complete,
             "filtered": r.filtered,
             "aborted": r.aborted.model_dump(mode="json") if r.aborted else None,
-            "extraction": None,
+            "extraction": r.extraction.model_dump(mode="json") if r.extraction else None,
             "verification": r.verification.model_dump(mode="json") if r.verification else None,
             "compared": {"extract": None, "verify": None},
             "baselines_saved": [str(p) for p in self.baselines_saved],
@@ -738,6 +778,16 @@ def finish_run(record: RunRecord, *, selected: int, settings: Settings, json_out
     if json_out:
         return outcome
 
+    if record.extraction is not None:
+        e = record.extraction
+        heading = (
+            f"extraction · {record.dataset_ref} ({record.prompts['extract']}, {record.models['extract']};"
+            f" judge {record.prompts['judge']}, {record.models['judge']})"
+        )
+        out.print(Text(heading, style="bold"))
+        for table in extraction_tables(e):
+            out.print(table)
+        out.print(Text(extraction_counts(e, selected)))
     if record.verification is not None:
         v = record.verification
         heading = (
@@ -767,7 +817,7 @@ def eval_exit_code(outcomes: Sequence[EvalOutcome]) -> int:
 @evals_app.command("run")
 def evals_run(
     set_name: str | None = typer.Option(None, "--set", help=SET_HELP),
-    step: str = typer.Option("verify", "--step", help="Which step to score: verify."),
+    step: str = typer.Option("all", "--step", help="Which step to score: extract, verify, or all."),
     # Typer needs `list` to make a repeatable option; the default is None, never a shared list.
     item_ids: list[str] | None = typer.Option(None, "--item", help="Only this item ID (repeatable)."),  # noqa: B008
     json_out: bool = typer.Option(False, "--json", help="Print one JSON array, one object per run, on stdout."),
