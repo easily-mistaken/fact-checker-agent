@@ -1,0 +1,24 @@
+# Local Postgres for factcheck (spec 0007). Start it with `docker compose up -d`.
+# Creates the dev database `factcheck` and, through the init script, `factcheck_test` for the `db` tests.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: factcheck
+      POSTGRES_PASSWORD: factcheck
+      POSTGRES_DB: factcheck
+      # UTF8 and a C locale, so `convert_to(body, 'UTF8')` in ck_articles_id_hash hashes the bytes Python does.
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U factcheck -d factcheck"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  pgdata:

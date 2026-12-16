@@ -7,12 +7,15 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.14",
     "jinja2>=3.1.6",
     "openai>=3.68.0",
+    "psycopg[binary]>=3.2",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "rapidfuzz>=3.14.7",
     "rich>=15.0.0",
+    "sqlalchemy[asyncio]>=2.0",
     "structlog>=26.1.0",
     "typer>=0.29.3",
 ]
@@ -69,6 +72,9 @@ venv = ".venv"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-m 'not live'"
-markers = ["live: calls the real OpenAI API (needs OPENAI_API_KEY); run with `uv run pytest -m live`"]
+markers = [
+    "live: calls the real OpenAI API (needs OPENAI_API_KEY); run with `uv run pytest -m live`",
+    "db: needs Postgres at FACTCHECK_TEST_DATABASE_URL (`docker compose up -d`); skipped when unset",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

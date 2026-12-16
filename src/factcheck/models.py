@@ -1,10 +1,11 @@
 """Domain models, pure Pydantic. The one home for domain types (Claim, Vote, Verdict, ...)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 from itertools import pairwise
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt, model_validator
 
 type SpanMethod = Literal["exact", "normalized", "fuzzy", "none"]
 type ExtractionFlag = Literal["no_claims", "many_claims"]
@@ -15,6 +16,7 @@ type ConfidenceLabel = Literal["high", "medium", "low"]
 type VoteStatus = Literal["ok", "failed"]
 type ClaimStatus = Literal["verified", "failed"]
 type ReportSource = Literal["llm", "template"]
+type ArticleStatus = Literal["queued", "extracting", "verifying", "synthesising", "done", "failed"]
 
 
 class PingResult(BaseModel):
@@ -84,9 +86,9 @@ class ExtractionResult(BaseModel):
     prompt_id: str
     model: str
     """Provider snapshot ID from the `LLMResult`."""
-    tokens_in: int
-    tokens_out: int
-    latency_ms: int
+    tokens_in: NonNegativeInt
+    tokens_out: NonNegativeInt
+    latency_ms: NonNegativeInt
     raw_response: str
 
 
@@ -308,4 +310,95 @@ class Report(BaseModel):
                 raise ValueError("a template report has no commentary, prompt_id, model, or raw_response")
             if (self.attempts, self.tokens_in, self.tokens_out, self.latency_ms) != (0, 0, 0, 0):
                 raise ValueError("a template report has 0 attempts, tokens, and latency")
+        return self
+
+
+# Storage (spec 0007). The Store port and Postgres adapter map these to and from the tables.
+
+ALLOWED_FROM: Mapping[ArticleStatus, frozenset[ArticleStatus]] = {
+    "queued": frozenset({"extracting", "verifying", "synthesising", "failed"}),
+    "extracting": frozenset({"queued"}),
+    "verifying": frozenset({"queued", "extracting"}),
+    "synthesising": frozenset({"queued", "verifying"}),
+    "done": frozenset({"synthesising"}),
+    "failed": frozenset({"extracting", "verifying", "synthesising"}),
+}
+"""For each target status, the statuses an article may move to it from. `done` is terminal.
+
+The stored state guards (an extraction exists, every claim verified, a report exists) live in the
+Store's `transition` SQL, because they read rows.
+"""
+
+
+def can_transition(src: ArticleStatus, dst: ArticleStatus) -> bool:
+    """Whether `src -> dst` is a legal status move, ignoring the stored state guards."""
+    return src in ALLOWED_FROM[dst]
+
+
+def _odd_k(value: int) -> int:
+    if value % 2 == 0:
+        raise ValueError(f"k must be odd so a vote cannot tie, got {value}")
+    return value
+
+
+class Article(BaseModel):
+    """One stored article. Its ID is the sha256 of its canonical body, so identical text shares one article."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    body: str = Field(min_length=1)
+    """Canonical text (`canonical_article_text`); spans index into it."""
+    status: ArticleStatus
+    k: Annotated[PositiveInt, AfterValidator(_odd_k)]
+    """Votes per claim, fixed when the article is created."""
+    attempts: NonNegativeInt
+    """Runs started: incremented each time the article leaves `queued`."""
+    last_error_type: str | None = None
+    last_error: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    @model_validator(mode="after")
+    def _failed_has_error(self) -> Self:
+        if self.status == "failed" and self.last_error_type is None:
+            raise ValueError("a failed article needs last_error_type")
+        return self
+
+
+class VoteTask(BaseModel):
+    """One (claim, sample) verification call still owed: no ok vote is stored for it."""
+
+    claim: Claim
+    sample_idx: NonNegativeInt
+
+
+class UntalliedClaim(BaseModel):
+    """A pending or failed claim with all k votes stored, so its tally is owed."""
+
+    claim: Claim
+    votes: list[Vote]
+    """Exactly the stored votes, in `sample_idx` order."""
+
+
+class ArticleResult(BaseModel):
+    """Everything stored for one article: the article row, its extraction, tallied claims, and report."""
+
+    article: Article
+    extraction: ExtractionResult | None
+    verdicts: list[ClaimVerdict]
+    """One per tallied (verified or failed) claim, in claim `idx` order. Pending claims are not here."""
+    report: Report | None
+    """No rule ties this to `article.status`: a requeue after the report was saved keeps it."""
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        if self.extraction is None:
+            if self.verdicts or self.report is not None:
+                raise ValueError("verdicts and report need an extraction")
+            return self
+        order = {c.id: c.idx for c in self.extraction.claims}
+        if any(v.claim_id not in order for v in self.verdicts):
+            raise ValueError("every verdict must belong to a claim of the extraction")
+        positions = [order[v.claim_id] for v in self.verdicts]
+        if any(a >= b for a, b in pairwise(positions)):
+            raise ValueError("verdicts must be unique and in claim idx order")
         return self
