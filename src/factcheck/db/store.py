@@ -1,0 +1,491 @@
+"""`PostgresStore`, the one `Store` adapter (spec 0007, AC-8 to AC-17, AC-22).
+
+Each method runs in its own transaction. Writes use READ COMMITTED; the reads (`get_article`,
+`vote_tasks`, `untallied_claims`, `get_result`) run every statement in one REPEATABLE READ
+transaction, so they see one snapshot. Every SQLAlchemy and psycopg error is mapped to a
+`StoreError`, so no SQLAlchemy type crosses a public method.
+"""
+
+import uuid
+from collections import defaultdict
+from collections.abc import AsyncGenerator, Iterable
+from contextlib import asynccontextmanager
+from typing import Self
+
+import psycopg
+import structlog
+from sqlalchemy import ColumnElement, RowMapping, and_, case, exists, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
+
+from factcheck.config import Settings
+from factcheck.db.schema import articles, claims, extractions, reports, votes
+from factcheck.models import (
+    ALLOWED_FROM,
+    Article,
+    ArticleResult,
+    ArticleStatus,
+    Claim,
+    ClaimVerdict,
+    ExtractionResult,
+    Report,
+    UntalliedClaim,
+    VerdictCounts,
+    Vote,
+    VoteTask,
+)
+from factcheck.pipeline.extract import article_id_for, canonical_article_text
+from factcheck.store import (
+    ArticleNotFound,
+    ClaimNotFound,
+    StoreError,
+    StoreIntegrityError,
+    StoreUnavailable,
+)
+
+log = structlog.get_logger(__name__)
+
+MAX_ERROR_CHARS = 1000
+UNTALLIED: tuple[str, ...] = ("pending", "failed")
+RUNNING: tuple[ArticleStatus, ...] = ("extracting", "verifying", "synthesising")
+
+CLAIM_COLUMNS = ("id", "article_id", "idx", "text", "quote", "span_start", "span_end", "span_match", "span_score")
+VOTE_COLUMNS = tuple(c.name for c in votes.c if c.name not in ("created_at", "updated_at"))
+
+
+@asynccontextmanager
+async def _mapped_errors() -> AsyncGenerator[None]:
+    """Turn driver and SQLAlchemy errors into `StoreError` types. Our own errors pass through."""
+    try:
+        yield
+    except IntegrityError as exc:
+        diag = getattr(exc.orig, "diag", None)
+        constraint: str | None = getattr(diag, "constraint_name", None)
+        raise StoreIntegrityError(f"constraint {constraint} rejected the write", constraint=constraint) from exc
+    except DataError as exc:
+        raise StoreIntegrityError("the database rejected a value", constraint=None) from exc
+    except psycopg.DataError as exc:
+        raise StoreIntegrityError("the database rejected a value", constraint=None) from exc
+    except PoolTimeout as exc:
+        raise StoreUnavailable("timed out waiting for a database connection") from exc
+    except DBAPIError as exc:
+        if exc.connection_invalidated or isinstance(exc.orig, psycopg.OperationalError | psycopg.InterfaceError):
+            raise StoreUnavailable(f"database unavailable: {type(exc.orig).__name__}") from exc
+        raise StoreError(f"database error: {type(exc.orig).__name__}") from exc
+    except (psycopg.OperationalError, psycopg.InterfaceError, OSError) as exc:
+        raise StoreUnavailable(f"database unavailable: {type(exc).__name__}") from exc
+    except (SQLAlchemyError, psycopg.Error) as exc:
+        raise StoreError(f"database error: {type(exc).__name__}") from exc
+
+
+def _claim(row: RowMapping) -> Claim:
+    return Claim.model_validate({name: row[name] for name in CLAIM_COLUMNS} | {"id": str(row["id"])})
+
+
+def _vote(row: RowMapping) -> Vote:
+    return Vote.model_validate({name: row[name] for name in VOTE_COLUMNS} | {"claim_id": str(row["claim_id"])})
+
+
+def _claim_uuid(claim_id: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(claim_id)
+    except ValueError:
+        return None
+
+
+def _status_guard(article_id: str, to: ArticleStatus) -> ColumnElement[bool] | None:
+    """The stored state guard for `to` (spec 0007, State transitions)."""
+    has_extraction = exists().where(extractions.c.article_id == article_id)
+    match to:
+        case "verifying":
+            return has_extraction
+        case "synthesising":
+            unverified = exists().where(claims.c.article_id == article_id, claims.c.status != "verified")
+            return and_(has_extraction, ~unverified)
+        case "done":
+            return exists().where(reports.c.article_id == article_id)
+        case _:
+            return None
+
+
+class PostgresStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    @classmethod
+    async def connect(cls, settings: Settings) -> Self:
+        """Build the async pool from settings and check one connection. Raises `ConfigError` or `StoreUnavailable`."""
+        url = settings.require_database_url()
+        engine = create_async_engine(url, pool_size=settings.db_pool_size, pool_pre_ping=True)
+        try:
+            async with _mapped_errors(), engine.connect() as conn:
+                await conn.execute(select(1))
+        except StoreError:
+            await engine.dispose()
+            raise
+        return cls(engine)
+
+    async def aclose(self) -> None:
+        await self._engine.dispose()
+
+    @asynccontextmanager
+    async def _write(self) -> AsyncGenerator[AsyncConnection]:
+        async with _mapped_errors(), self._engine.begin() as conn:
+            yield conn
+
+    @asynccontextmanager
+    async def _read(self) -> AsyncGenerator[AsyncConnection]:
+        async with _mapped_errors(), self._engine.connect() as conn:
+            conn = await conn.execution_options(isolation_level="REPEATABLE READ")
+            async with conn.begin():
+                yield conn
+
+    # Articles
+
+    async def create_article(self, body: str, *, k: int) -> tuple[Article, bool]:
+        if not body or "\x00" in body or body != canonical_article_text(body):
+            raise ValueError("body must be non empty canonical text (canonical_article_text) with no NUL character")
+        if not 1 <= k <= 99 or k % 2 == 0:
+            raise ValueError(f"k must be odd and in 1..99, got {k}")
+        article_id = article_id_for(body)
+        async with self._write() as conn:
+            stmt = (
+                insert(articles)
+                .values(id=article_id, body=body, k=k, status="queued", attempts=0)
+                .on_conflict_do_nothing(index_elements=[articles.c.id])
+                .returning(*articles.c)
+            )
+            row = (await conn.execute(stmt)).mappings().one_or_none()
+            created = row is not None
+            if row is None:
+                row = (await conn.execute(select(articles).where(articles.c.id == article_id))).mappings().one()
+            article = Article.model_validate(dict(row))
+        with structlog.contextvars.bound_contextvars(article_id=article_id):
+            log.info("store.article_created", created=created)
+        return article, created
+
+    async def get_article(self, article_id: str) -> Article | None:
+        async with self._read() as conn:
+            return await self._article(conn, article_id)
+
+    @staticmethod
+    async def _article(conn: AsyncConnection, article_id: str) -> Article | None:
+        row = (await conn.execute(select(articles).where(articles.c.id == article_id))).mappings().one_or_none()
+        return None if row is None else Article.model_validate(dict(row))
+
+    @staticmethod
+    async def _require_article(conn: AsyncConnection, article_id: str) -> None:
+        if (await conn.execute(select(articles.c.id).where(articles.c.id == article_id))).first() is None:
+            raise ArticleNotFound(article_id)
+
+    async def transition(self, article_id: str, to: ArticleStatus) -> bool:
+        if to == "failed":
+            raise ValueError("use mark_failed to move an article to failed")
+        conditions: list[ColumnElement[bool]] = [
+            articles.c.id == article_id,
+            articles.c.status.in_(sorted(ALLOWED_FROM[to])),
+        ]
+        guard = _status_guard(article_id, to)
+        if guard is not None:
+            conditions.append(guard)
+        started = case((articles.c.status == "queued", 1), else_=0) if to != "queued" else 0
+        stmt = (
+            update(articles)
+            .where(*conditions)
+            .values(status=to, updated_at=func.now(), attempts=articles.c.attempts + started)
+            .returning(articles.c.id)
+        )
+        async with self._write() as conn:
+            changed = (await conn.execute(stmt)).first() is not None
+            if not changed:
+                await self._require_article(conn, article_id)
+        with structlog.contextvars.bound_contextvars(article_id=article_id):
+            log.info("store.transition", to=to, changed=changed)
+        return changed
+
+    async def mark_failed(self, article_id: str, *, error_type: str, error: str) -> bool:
+        stmt = (
+            update(articles)
+            .where(articles.c.id == article_id, articles.c.status.in_(RUNNING))
+            .values(
+                status="failed",
+                last_error_type=error_type,
+                last_error=error[:MAX_ERROR_CHARS],
+                updated_at=func.now(),
+            )
+            .returning(articles.c.id)
+        )
+        async with self._write() as conn:
+            changed = (await conn.execute(stmt)).first() is not None
+            if not changed:
+                await self._require_article(conn, article_id)
+        if changed:
+            with structlog.contextvars.bound_contextvars(article_id=article_id):
+                log.warning("store.article_failed", error_type=error_type)
+        return changed
+
+    # Extraction
+
+    async def save_extraction(self, result: ExtractionResult) -> bool:
+        for position, claim in enumerate(result.claims):
+            if claim.article_id != result.article_id:
+                raise ValueError(f"claim {claim.id} belongs to another article")
+            if claim.idx != position:
+                raise ValueError(f"claim idx must run 0..n-1 in list order, got {claim.idx} at {position}")
+            parsed = _claim_uuid(claim.id)
+            if parsed is None or str(parsed) != claim.id:
+                raise ValueError(f"claim id must be a canonical lowercase UUID, got {claim.id!r}")
+        async with self._write() as conn:
+            await self._require_article(conn, result.article_id)
+            stmt = (
+                insert(extractions)
+                .values(
+                    article_id=result.article_id,
+                    prompt_id=result.prompt_id,
+                    model=result.model,
+                    flags=list(result.flags),
+                    duplicates_dropped=result.duplicates_dropped,
+                    invalid_dropped=result.invalid_dropped,
+                    tokens_in=result.tokens_in,
+                    tokens_out=result.tokens_out,
+                    latency_ms=result.latency_ms,
+                    raw_response=result.raw_response,
+                )
+                .on_conflict_do_nothing(index_elements=[extractions.c.article_id])
+                .returning(extractions.c.article_id)
+            )
+            inserted = (await conn.execute(stmt)).first() is not None
+            if inserted and result.claims:
+                rows = [c.model_dump(include=set(CLAIM_COLUMNS)) | {"id": uuid.UUID(c.id)} for c in result.claims]
+                await conn.execute(insert(claims), rows)
+        with structlog.contextvars.bound_contextvars(article_id=result.article_id):
+            log.info("store.extraction_saved", inserted=inserted, claims=len(result.claims))
+        return inserted
+
+    @staticmethod
+    async def _untallied(conn: AsyncConnection, article_id: str) -> tuple[int, list[Claim], dict[str, list[Vote]]]:
+        """k, the pending or failed claims in idx order, and their stored votes by claim id in sample order."""
+        k_row = (await conn.execute(select(articles.c.k).where(articles.c.id == article_id))).first()
+        if k_row is None:
+            raise ArticleNotFound(article_id)
+        claim_rows = await conn.execute(
+            select(claims)
+            .where(claims.c.article_id == article_id, claims.c.status.in_(UNTALLIED))
+            .order_by(claims.c.idx)
+        )
+        open_claims = [_claim(row) for row in claim_rows.mappings()]
+        by_claim: dict[str, list[Vote]] = defaultdict(list)
+        if open_claims:
+            vote_rows = await conn.execute(
+                select(votes)
+                .where(votes.c.claim_id.in_([uuid.UUID(c.id) for c in open_claims]))
+                .order_by(votes.c.claim_id, votes.c.sample_idx)
+            )
+            for row in vote_rows.mappings():
+                vote = _vote(row)
+                by_claim[vote.claim_id].append(vote)
+        return int(k_row[0]), open_claims, by_claim
+
+    async def vote_tasks(self, article_id: str) -> list[VoteTask]:
+        async with self._read() as conn:
+            k, open_claims, by_claim = await self._untallied(conn, article_id)
+        tasks: list[VoteTask] = []
+        for claim in open_claims:
+            done = {v.sample_idx for v in by_claim[claim.id] if v.status == "ok"}
+            tasks.extend(VoteTask(claim=claim, sample_idx=i) for i in range(k) if i not in done)
+        return tasks
+
+    async def untallied_claims(self, article_id: str) -> list[UntalliedClaim]:
+        async with self._read() as conn:
+            k, open_claims, by_claim = await self._untallied(conn, article_id)
+        return [UntalliedClaim(claim=c, votes=by_claim[c.id]) for c in open_claims if len(by_claim[c.id]) == k]
+
+    # Votes and tallies
+
+    @staticmethod
+    async def _lock_claim(conn: AsyncConnection, claim_id: str, *, exclusive: bool) -> tuple[uuid.UUID, str, str, int]:
+        """Lock the claim row (FOR SHARE or FOR UPDATE) and return its uuid, article_id, status, and the article's k."""
+        key = _claim_uuid(claim_id)
+        if key is None:
+            raise ClaimNotFound(claim_id)
+        stmt = (
+            select(claims.c.article_id, claims.c.status, articles.c.k)
+            .join(articles, articles.c.id == claims.c.article_id)
+            .where(claims.c.id == key)
+            .with_for_update(read=not exclusive, of=claims)
+        )
+        row = (await conn.execute(stmt)).first()
+        if row is None:
+            raise ClaimNotFound(claim_id)
+        return key, str(row[0]), str(row[1]), int(row[2])
+
+    async def save_vote(self, vote: Vote) -> bool:
+        async with self._write() as conn:
+            key, article_id, status, k = await self._lock_claim(conn, vote.claim_id, exclusive=False)
+            if vote.sample_idx >= k:
+                raise ValueError(f"sample_idx {vote.sample_idx} is out of range for k={k}")
+            written = False
+            if status != "verified":
+                values = vote.model_dump(include=set(VOTE_COLUMNS)) | {"claim_id": key}
+                stmt = insert(votes).values(**values)
+                replaced = {
+                    name: stmt.excluded[name] for name in VOTE_COLUMNS if name not in ("claim_id", "sample_idx")
+                }
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=[votes.c.claim_id, votes.c.sample_idx],
+                    set_=replaced | {"updated_at": func.now()},
+                    where=votes.c.status == "failed",
+                ).returning(votes.c.claim_id)
+                written = (await conn.execute(stmt)).first() is not None
+        with structlog.contextvars.bound_contextvars(article_id=article_id, claim_id=vote.claim_id):
+            log.debug("store.vote_saved", sample_idx=vote.sample_idx, status=vote.status, written=written)
+        return written
+
+    async def save_claim_tally(self, verdict: ClaimVerdict) -> bool:
+        async with self._write() as conn:
+            key, article_id, _, k = await self._lock_claim(conn, verdict.claim_id, exclusive=True)
+            rows = await conn.execute(select(votes).where(votes.c.claim_id == key).order_by(votes.c.sample_idx))
+            stored = [_vote(row) for row in rows.mappings()]
+            if len(stored) != k:
+                raise ValueError(f"claim {verdict.claim_id} has {len(stored)} stored votes, needs k={k}")
+            if verdict.counts != VerdictCounts.of_votes(stored):
+                raise ValueError("verdict counts differ from the stored votes")
+            if _vote_keys(verdict.votes) != _vote_keys(stored):
+                raise ValueError("verdict votes differ from the stored votes")
+            stmt = (
+                update(claims)
+                .where(claims.c.id == key, claims.c.status != "verified")
+                .values(
+                    status=verdict.status,
+                    verdict=verdict.verdict,
+                    agreement=verdict.agreement,
+                    confidence=verdict.confidence,
+                    justification=verdict.justification,
+                    updated_at=func.now(),
+                )
+                .returning(claims.c.id)
+            )
+            changed = (await conn.execute(stmt)).first() is not None
+        with structlog.contextvars.bound_contextvars(article_id=article_id, claim_id=verdict.claim_id):
+            log.debug("store.claim_tallied", status=verdict.status, changed=changed)
+        return changed
+
+    # Report
+
+    async def save_report(self, report: Report) -> bool:
+        async with self._write() as conn:
+            await self._require_article(conn, report.article_id)
+            has_extraction = (
+                await conn.execute(
+                    select(extractions.c.article_id).where(extractions.c.article_id == report.article_id)
+                )
+            ).first() is not None
+            if not has_extraction:
+                raise ValueError("a report needs a stored extraction")
+            rows = (
+                await conn.execute(
+                    select(claims.c.status, claims.c.verdict).where(claims.c.article_id == report.article_id)
+                )
+            ).all()
+            if any(status != "verified" for status, _ in rows):
+                raise ValueError("a report needs every claim verified")
+            verdicts = [verdict for _, verdict in rows]
+            stored = VerdictCounts(
+                supported=verdicts.count("supported"),
+                refuted=verdicts.count("refuted"),
+                unverifiable=verdicts.count("unverifiable"),
+            )
+            if report.totals != stored:
+                raise ValueError("report totals differ from the stored claim verdicts")
+            stmt = (
+                insert(reports)
+                .values(
+                    article_id=report.article_id,
+                    summary=report.summary,
+                    commentary=report.commentary,
+                    source=report.source,
+                    supported=report.totals.supported,
+                    refuted=report.totals.refuted,
+                    unverifiable=report.totals.unverifiable,
+                    prompt_id=report.prompt_id,
+                    model=report.model,
+                    raw_response=report.raw_response,
+                    attempts=report.attempts,
+                    tokens_in=report.tokens_in,
+                    tokens_out=report.tokens_out,
+                    latency_ms=report.latency_ms,
+                )
+                .on_conflict_do_nothing(index_elements=[reports.c.article_id])
+                .returning(reports.c.article_id)
+            )
+            inserted = (await conn.execute(stmt)).first() is not None
+        with structlog.contextvars.bound_contextvars(article_id=report.article_id):
+            log.info("store.report_saved", inserted=inserted, source=report.source)
+        return inserted
+
+    # Full result
+
+    async def get_result(self, article_id: str) -> ArticleResult | None:
+        async with self._read() as conn:
+            article = await self._article(conn, article_id)
+            if article is None:
+                return None
+            ext = (
+                (await conn.execute(select(extractions).where(extractions.c.article_id == article_id)))
+                .mappings()
+                .one_or_none()
+            )
+            claim_rows = list(
+                (await conn.execute(select(claims).where(claims.c.article_id == article_id).order_by(claims.c.idx)))
+                .mappings()
+                .all()
+            )
+            vote_rows = (
+                await conn.execute(
+                    select(votes)
+                    .join(claims, claims.c.id == votes.c.claim_id)
+                    .where(claims.c.article_id == article_id, claims.c.status != "pending")
+                    .order_by(votes.c.claim_id, votes.c.sample_idx)
+                )
+            ).mappings()
+            by_claim: dict[str, list[Vote]] = defaultdict(list)
+            for row in vote_rows:
+                vote = _vote(row)
+                by_claim[vote.claim_id].append(vote)
+            report_row = (
+                (await conn.execute(select(reports).where(reports.c.article_id == article_id))).mappings().one_or_none()
+            )
+        extraction = None if ext is None else _extraction(ext, claim_rows)
+        verdicts = [_claim_verdict(row, by_claim[str(row["id"])]) for row in claim_rows if row["status"] != "pending"]
+        report = None if report_row is None else _report(report_row)
+        return ArticleResult(article=article, extraction=extraction, verdicts=verdicts, report=report)
+
+
+def _vote_keys(items: Iterable[Vote]) -> list[tuple[int, str, str | None]]:
+    return [(v.sample_idx, v.status, v.verdict) for v in items]
+
+
+def _extraction(row: RowMapping, claim_rows: Iterable[RowMapping]) -> ExtractionResult:
+    fields = {name: row[name] for name in ExtractionResult.model_fields if name != "claims"}
+    return ExtractionResult.model_validate(fields | {"claims": [_claim(c) for c in claim_rows]})
+
+
+def _claim_verdict(row: RowMapping, claim_votes: list[Vote]) -> ClaimVerdict:
+    return ClaimVerdict(
+        claim_id=str(row["id"]),
+        status=row["status"],
+        verdict=row["verdict"],
+        agreement=row["agreement"],
+        confidence=row["confidence"],
+        justification=row["justification"],
+        counts=VerdictCounts.of_votes(claim_votes),
+        votes=claim_votes,
+    )
+
+
+def _report(row: RowMapping) -> Report:
+    totals = VerdictCounts(supported=row["supported"], refuted=row["refuted"], unverifiable=row["unverifiable"])
+    fields = {name: row[name] for name in Report.model_fields if name != "totals"}
+    return Report.model_validate(fields | {"totals": totals})
