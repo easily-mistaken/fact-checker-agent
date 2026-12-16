@@ -108,12 +108,12 @@ spec [0005](../specs/0005-eval-datasets/index.md) · code in `src/factcheck/eval
 ### 7. Eval harness & scoring · in-progress
 One command scores extraction and verification on the datasets, and stores scores with prompt versions and model IDs. Matching extracted claims against expected claims is the real decision here.
 **Done when:** a run reports extraction recall, precision, atomicity, and span located rate, plus verification accuracy, confusion matrix, unverifiable rate, and accuracy by agreement level; baseline scores are saved per prompt version.
-spec [0006](../specs/0006-eval-harness-scoring/index.md)
+spec [0006](../specs/0006-eval-harness-scoring/index.md) · code in `src/factcheck/evals/` (`harness.py`, `judge.py`, `scoring.py`, `store.py`) and `factcheck evals run` in `src/factcheck/cli.py`
 - [x] Design it (spec): `/architect eval harness & scoring`
 - [ ] Build it: `/develop eval harness & scoring`
-  - [ ] Verification eval on gold claims: `factcheck evals run --step verify`, run records, plan line, `--item`, `--json`, failure isolation and abort (AC-1 to AC-3, AC-9 to AC-13, AC-16, AC-17, AC-19 to AC-21)
-  - [ ] Extraction eval: `judge` step and locked `judge@v1`, validated judge map with one retry, extraction scores with per category breakdown (AC-4 to AC-8, AC-11, AC-18 to AC-21)
-  - [ ] Baselines and comparison: `--save-baseline`, `--against`, baseline selection and deltas (AC-2, AC-14 to AC-17)
+  - [x] Verification eval on gold claims: `factcheck evals run --step verify`, run records, plan line, `--item`, `--json`, failure isolation and abort (AC-1 to AC-3, AC-9 to AC-13, AC-16, AC-17, AC-19 to AC-21)
+  - [x] Extraction eval: `judge` step and locked `judge@v1`, validated judge map with one retry, extraction scores with per category breakdown (AC-4 to AC-8, AC-11, AC-18 to AC-21)
+  - [x] Baselines and comparison: `--save-baseline`, `--against`, baseline selection and deltas (AC-2, AC-14 to AC-17)
   - [ ] Live check, then first baselines committed for `seeded@v1` and `adversarial@v1` (AC-21, AC-22)
 - [ ] Verify it: `/check verify eval harness & scoring`
 - [ ] Test it: `/test eval harness & scoring`
