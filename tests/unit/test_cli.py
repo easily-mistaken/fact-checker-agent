@@ -44,12 +44,15 @@ def test_all_models_dedupes_and_uses_first_step_effort() -> None:
     assert [(steps, cfg.model, cfg.effort) for steps, cfg in targets] == [
         (["extract", "synth"], "a", "low"),
         (["verify"], "b", "none"),
+        (["judge"], "gpt-6.2-sol", "low"),
     ]
+    shared = make(extract={"model": "a"}, verify={"model": "b"}, synth={"model": "a"}, judge={"model": "b"})
+    assert [steps for steps, _ in ping_targets(shared, all_models=True)] == [["extract", "synth"], ["verify", "judge"]]
     assert [steps for steps, _ in ping_targets(s, all_models=False)] == [["ping"]]
 
 
 async def test_run_pings_reports_each_model() -> None:
-    s = make(extract={"model": "a"}, verify={"model": "b"}, synth={"model": "c"})
+    s = make(extract={"model": "a"}, verify={"model": "b"}, synth={"model": "c"}, judge={"model": "c"})
 
     def respond(call: FakeCall) -> LLMResult[PingResult] | LLMError:
         if call.model == "b":

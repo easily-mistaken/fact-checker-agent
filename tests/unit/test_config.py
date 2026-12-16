@@ -134,3 +134,21 @@ def test_evals_datasets_dir_default_and_env_override(monkeypatch: pytest.MonkeyP
     assert make().evals.datasets_dir == Path("evals/datasets")
     monkeypatch.setenv("FACTCHECK_EVALS__DATASETS_DIR", "/tmp/sets")
     assert make().evals.datasets_dir == Path("/tmp/sets")
+
+
+def test_judge_defaults_and_env_override_only_touch_the_judge(monkeypatch: pytest.MonkeyPatch) -> None:
+    # spec 0006, AC-18
+    j = make().judge
+    assert (j.model, j.effort, j.prompt, j.max_output_tokens) == ("gpt-6.2-sol", "low", "v1", 4000)
+    assert make().prompt_id("judge") == "judge@v1"
+    monkeypatch.setenv("FACTCHECK_JUDGE__MODEL", "judge-x")
+    s = make()
+    assert s.judge.model == "judge-x"
+    assert (s.judge.effort, s.extract.model, s.verify.model) == ("low", "gpt-6.2-sol", "gpt-6-luna")
+
+
+def test_evals_runs_dir_default_and_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    # spec 0006, AC-13 and AC-18
+    assert make().evals.runs_dir == Path("evals/runs")
+    monkeypatch.setenv("FACTCHECK_EVALS__RUNS_DIR", "/tmp/runs")
+    assert make().evals.runs_dir == Path("/tmp/runs")

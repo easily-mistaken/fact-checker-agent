@@ -1,0 +1,69 @@
+{
+  "dataset_ref": "seeded@v1",
+  "fingerprint": "8fdb46dfdbf8415acf869d44c579ae194034c23b246fcc8046e1987ef4d5eebc",
+  "k": null,
+  "models": {
+    "extract": "gpt-6.2-sol",
+    "judge": "gpt-6.2-sol"
+  },
+  "prompts": {
+    "extract": "extract@v1",
+    "judge": "judge@v1"
+  },
+  "run_id": "20261216T063654Z-seeded",
+  "saved_on": "2026-12-16",
+  "scores": {
+    "atomicity": {
+      "den": 98,
+      "num": 91,
+      "value": 0.9285714285714286
+    },
+    "by_category": {},
+    "coreference": {
+      "den": 19,
+      "num": 19,
+      "value": 1.0
+    },
+    "duplicate_matches": 7,
+    "expected": 98,
+    "extracted": 209,
+    "extras": 111,
+    "items": 12,
+    "optional_keys_matched": 12,
+    "precision": {
+      "den": 209,
+      "num": 98,
+      "value": 0.4688995215311005
+    },
+    "recall": {
+      "den": 119,
+      "num": 86,
+      "value": 0.7226890756302521
+    },
+    "required_keys": 119,
+    "span_located_rate": {
+      "den": 209,
+      "num": 209,
+      "value": 1.0
+    },
+    "trap_rate": {
+      "den": 209,
+      "num": 0,
+      "value": 0.0
+    },
+    "traps": 0
+  },
+  "settings": {
+    "extract": {
+      "effort": "low",
+      "fuzzy_min_quote_chars": 20,
+      "fuzzy_min_score": 90.0,
+      "max_output_tokens": 8000
+    },
+    "judge": {
+      "effort": "low",
+      "max_output_tokens": 4000
+    }
+  },
+  "step": "extract"
+}

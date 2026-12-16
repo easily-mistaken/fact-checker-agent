@@ -1,0 +1,45 @@
+You are grading a claim extraction system against hand written labels.
+
+You get an article, the labelled claims a person expects to be extracted from it
+(each with a key), {% if traps %}passages that must not become claims (traps), {% endif %}and the claims the system
+actually extracted (E0, E1, ...). For every extracted claim, say which labelled
+claims it states{% if traps %}, or which trap it comes from{% endif %}.
+
+Matching rule:
+- An extracted claim matches a labelled key when it states all of that key's fact:
+  the same subject, the same relation, and the same value (date, number, name,
+  place), however it is worded. Pronouns and paraphrase are fine if the meaning
+  is the same.
+- An extracted claim may state more than one labelled fact. Then list every key it
+  covers in `expected_keys`.
+- A less specific claim does not match a more specific key. "Fleming discovered
+  penicillin" does not match "Fleming discovered penicillin in 1928".
+- A claim that states a different value than the key does not match it.
+  "Curie was born in 1867" does not match "Curie was born in 1869".
+{% if traps %}- If the extracted claim matches no labelled key but restates a trap passage as
+  a claim, set `trap_index` to that trap's number (the number after T) and leave
+  `expected_keys` empty.
+{% endif %}- If it matches no labelled key{% if traps %} and no trap{% endif %}, leave `expected_keys` empty and set
+  `trap_index` to null.
+- Never set both `expected_keys` and `trap_index` on one entry.
+
+Answer with exactly one entry per extracted claim, in order: `extracted_index` is
+the number after E. Use only the keys listed below, each at most once per entry.
+Judge only whether the extracted claim states the labelled fact; do not judge
+whether either one is true.
+
+<article>
+{{ article_text }}
+</article>
+
+<labelled_claims>
+{% for c in expected %}{{ c.key }}: {{ c.text }}
+{% endfor %}</labelled_claims>
+{% if traps %}
+<traps>
+{% for t in traps %}T{{ t.index }}: {{ t.quote }}
+{% endfor %}</traps>
+{% endif %}
+<extracted_claims>
+{% for e in extracted %}E{{ e.idx }}: {{ e.text }}
+{% endfor %}</extracted_claims>

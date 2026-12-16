@@ -17,7 +17,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 4 | Claim verification with voting | Release 1 | done |
 | 5 | Report synthesis & CLI run | Release 1 | done |
 | 6 | Eval datasets | Release 2 | done |
-| 7 | Eval harness & scoring | Release 2 | planned |
+| 7 | Eval harness & scoring | Release 2 | done |
 | 8 | Data model | Release 3 | planned |
 | 9 | Job queue & outbox | Release 3 | planned |
 | 10 | Resumable pipeline worker | Release 3 | planned |
@@ -105,10 +105,18 @@ spec [0005](../specs/0005-eval-datasets/index.md) · code in `src/factcheck/eval
 - [x] Verify it: `/check verify eval datasets`
 - [x] Test it: `/test eval datasets`
 
-### 7. Eval harness & scoring · needs a decision
+### 7. Eval harness & scoring · done
 One command scores extraction and verification on the datasets, and stores scores with prompt versions and model IDs. Matching extracted claims against expected claims is the real decision here.
 **Done when:** a run reports extraction recall, precision, atomicity, and span located rate, plus verification accuracy, confusion matrix, unverifiable rate, and accuracy by agreement level; baseline scores are saved per prompt version.
-- [ ] Design it (spec): `/architect eval harness & scoring`
+spec [0006](../specs/0006-eval-harness-scoring/index.md) · code in `src/factcheck/evals/` (`harness.py`, `judge.py`, `scoring.py`, `store.py`) and `factcheck evals run` in `src/factcheck/cli.py`
+- [x] Design it (spec): `/architect eval harness & scoring`
+- [x] Build it: `/develop eval harness & scoring`
+  - [x] Verification eval on gold claims: `factcheck evals run --step verify`, run records, plan line, `--item`, `--json`, failure isolation and abort (AC-1 to AC-3, AC-9 to AC-13, AC-16, AC-17, AC-19 to AC-21)
+  - [x] Extraction eval: `judge` step and locked `judge@v1`, validated judge map with one retry, extraction scores with per category breakdown (AC-4 to AC-8, AC-11, AC-18 to AC-21)
+  - [x] Baselines and comparison: `--save-baseline`, `--against`, baseline selection and deltas (AC-2, AC-14 to AC-17)
+  - [x] Live check, then first baselines committed for `seeded@v1` and `adversarial@v1` (AC-21, AC-22)
+- [x] Verify it: `/check verify eval harness & scoring`
+- [x] Test it: `/test eval harness & scoring`
 
 ## Release 3: Async service (M2)
 
@@ -172,6 +180,8 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Private articles**: stop sharing results across users for identical text · needs a decision
 - **BRIEF §5.3 note**: point the BRIEF's synthesis prompt at spec 0004, which replaces it · from spec 0004
 - **Long articles**: chunked extraction with coreference across chunks, for input over `extract.max_article_chars` · needs a decision · from spec 0002
+- **Judge check set**: about 6 hand checked match maps (both `compound` items included) and a mode that scores `judge@vN` against them, so the judge's own error rate is known · from spec 0006
+- **Eval refinements**: `evals run --repeat N` (mean, min/max) once baselines show run to run noise; a span agreement metric (extracted span vs gold span); `evals prune --keep N` for old run records · from spec 0006
 
 ## Legend
 

@@ -1,0 +1,91 @@
+{
+  "dataset_ref": "adversarial@v1",
+  "fingerprint": "ed9ef0482ceac00919c53a1d078718fe435cd097209816258b25e6fac976af60",
+  "k": 3,
+  "models": {
+    "verify": "gpt-6-luna"
+  },
+  "prompts": {
+    "verify": "verify@v1"
+  },
+  "run_id": "20261216T063810Z-adversarial",
+  "saved_on": "2026-12-16",
+  "scores": {
+    "accuracy": {
+      "den": 78,
+      "num": 72,
+      "value": 0.9230769230769231
+    },
+    "by_agreement": [
+      {
+        "accuracy": {
+          "den": 72,
+          "num": 68,
+          "value": 0.9444444444444444
+        },
+        "k": 3,
+        "level": "3/3",
+        "top": 3
+      },
+      {
+        "accuracy": {
+          "den": 6,
+          "num": 4,
+          "value": 0.6666666666666666
+        },
+        "k": 3,
+        "level": "2/3",
+        "top": 2
+      }
+    ],
+    "claims": 78,
+    "confusion": {
+      "refuted": {
+        "failed": 0,
+        "refuted": 2,
+        "supported": 0,
+        "unverifiable": 0
+      },
+      "supported": {
+        "failed": 0,
+        "refuted": 6,
+        "supported": 70,
+        "unverifiable": 0
+      },
+      "unverifiable": {
+        "failed": 0,
+        "refuted": 0,
+        "supported": 0,
+        "unverifiable": 0
+      }
+    },
+    "failed": 0,
+    "failure_rate": {
+      "den": 78,
+      "num": 0,
+      "value": 0.0
+    },
+    "items": 16,
+    "k": 3,
+    "labelled_unverifiable_rate": {
+      "den": 78,
+      "num": 0,
+      "value": 0.0
+    },
+    "mean_agreement": 0.9743589743589743,
+    "refuted_by_seed_kind": {},
+    "unverifiable_rate": {
+      "den": 78,
+      "num": 0,
+      "value": 0.0
+    },
+    "verified": 78
+  },
+  "settings": {
+    "verify": {
+      "effort": "none",
+      "max_output_tokens": 1000
+    }
+  },
+  "step": "verify"
+}
