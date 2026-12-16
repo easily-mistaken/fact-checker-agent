@@ -221,8 +221,18 @@ def find_baseline(record: RunRecord, step: EvalStep, baselines_dir: Path) -> tup
             warnings.append(f"skipped {exc}")
             continue
         same_data = baseline.dataset_ref == record.dataset_ref and baseline.fingerprint == record.fingerprint
-        if baseline.step == step and same_data:
-            candidates.append(FoundBaseline(path, baseline))
+        if baseline.step != step or not same_data:
+            continue
+        # The shape check allows any `prompts` map; selection needs this step's ID with a version.
+        if step not in baseline.prompts:
+            warnings.append(f"skipped {path}: no {step} prompt ID in prompts")
+            continue
+        try:
+            prompt_version(baseline.prompts[step])
+        except ValueError as exc:
+            warnings.append(f"skipped {path}: {exc}")
+            continue
+        candidates.append(FoundBaseline(path, baseline))
     exact = [c for c in candidates if is_exact(record, step, c.baseline)]
     if exact:
         return exact[0], warnings

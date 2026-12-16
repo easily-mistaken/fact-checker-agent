@@ -154,6 +154,28 @@ def test_a_corrupt_file_is_skipped_with_a_warning(record: RunRecord, tmp_path: P
     assert "verify__broken.json is not a valid baseline" in warning
 
 
+@pytest.mark.parametrize(
+    ("prompts", "problem"),
+    [({}, "no verify prompt ID"), ({"verify": "verify-one"}, "bad prompt ID 'verify-one'")],
+)
+def test_a_baseline_without_a_usable_prompt_id_is_skipped_with_a_warning(
+    record: RunRecord, tmp_path: Path, prompts: dict[str, str], problem: str
+) -> None:
+    # covers: AC-15 (files that cannot be used are skipped with a warning, never a crash)
+    out = tmp_path / "baselines"
+    good, _ = save_baseline(record, "verify", out, DAY)
+    data = json.loads(good.read_text())
+    data["prompts"] = prompts
+    (out / "seeded@v1" / "verify__odd.json").write_text(json.dumps(data))
+    run = record.model_copy(update={"k": 5})  # no exact match, so selection compares prompt versions
+    found, warnings = find_baseline(run, "verify", out)
+    assert found is not None
+    assert found.path == good
+    (warning,) = warnings
+    assert "verify__odd.json" in warning
+    assert problem in warning
+
+
 def test_no_folder_means_no_baseline(record: RunRecord, tmp_path: Path) -> None:
     assert find_baseline(record, "verify", tmp_path) == (None, [])
 
