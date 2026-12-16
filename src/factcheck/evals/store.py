@@ -188,9 +188,9 @@ def read_baseline(path: Path) -> ExtractBaseline | VerifyBaseline:
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
-        raise BaselineInvalid(
-            f"{path} is not a valid baseline ({exc.error_count()} problems; first: {where}: {first['msg']})"
-        ) from exc
+        count = exc.error_count()
+        problems = f"{count} problem{'' if count == 1 else 's'}"
+        raise BaselineInvalid(f"{path} is not a valid baseline ({problems}; first: {where}: {first['msg']})") from exc
 
 
 def is_exact(record: RunRecord, step: EvalStep, baseline: _BaselineBase) -> bool:

@@ -591,10 +591,20 @@ def evals_lock(set_name: str | None = typer.Option(None, "--set", help=SET_HELP)
 STEP_CHOICES: dict[str, list[EvalStep]] = {"extract": ["extract"], "verify": ["verify"], "all": ["extract", "verify"]}
 PROBE_VARIABLES: dict[StepName, dict[str, Any]] = {
     "extract": {"article_text": "x"},
-    "judge": {"article_text": "x", "expected": [], "traps": [], "extracted": []},
+    # One entry per list (same shapes as `judge_messages`), so the traps branches render too.
+    "judge": {
+        "article_text": "x",
+        "expected": [{"key": "k", "text": "x"}],
+        "traps": [{"index": 0, "quote": "x"}],
+        "extracted": [{"idx": 0, "text": "x"}],
+    },
     "verify": {"claim_text": "x"},
 }
-"""Variables that render each prompt once before any spend, so a missing or stale prompt costs nothing."""
+"""Variables that render each prompt once before any spend, so a missing or stale prompt costs nothing.
+
+`tests/unit/test_cli_evals_run.py` checks these cover every variable of every prompt file, so a new
+template variable fails CI instead of failing a run.
+"""
 
 
 def eval_steps_or_exit(step: str) -> list[EvalStep]:
@@ -804,10 +814,19 @@ class EvalOutcome:
         }
 
 
+DELTA_NOISE = 1e-9
+"""Below this a delta is float noise from subtracting equal ratios, not a change."""
+
+
 def delta_text(value: float | None) -> str:
-    """Two decimals with a forced sign (`+0.05`, `+0.00`), or `n/a`. No judgement of better or worse."""
+    """Two decimals with a forced sign (`+0.05`, `+0.00`), or `n/a`. No judgement of better or worse.
+
+    The sign follows the real value: a small drop that rounds to zero reads `-0.00`; no change reads `+0.00`.
+    """
     if value is None:
         return "n/a"
+    if value < -DELTA_NOISE and round(value, 2) == 0:
+        return "-0.00"
     return f"{round(value, 2) + 0.0:+.2f}"  # `+ 0.0` turns -0.0 into 0.0, so no change reads +0.00
 
 
@@ -1019,6 +1038,10 @@ def evals_run(
 ) -> None:
     """Score the pipeline on the eval datasets and save a run record. Makes paid LLM calls."""
     settings = _settings()
+    if "log_level" not in settings.model_fields_set:
+        # Hundreds of calls make info logs noise on a terminal; warnings (retries, failed items) still show.
+        # Set FACTCHECK_LOG_LEVEL=INFO to see every event.
+        configure_logging(settings.log_format, "WARNING")
     names = dataset_names_or_exit(set_name)
     steps = eval_steps_or_exit(step)
     wanted = set(item_ids) if item_ids else None

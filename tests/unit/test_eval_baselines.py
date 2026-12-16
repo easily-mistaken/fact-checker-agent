@@ -107,6 +107,17 @@ def test_reading_a_missing_or_broken_file_raises(tmp_path: Path) -> None:
         read_baseline(broken)
 
 
+def test_the_problem_count_reads_naturally(tmp_path: Path) -> None:
+    one = tmp_path / "one.json"
+    one.write_text("{")
+    with pytest.raises(BaselineInvalid, match=r"\(1 problem; first"):
+        read_baseline(one)
+    many = tmp_path / "many.json"
+    many.write_text('{"step": "verify"}')
+    with pytest.raises(BaselineInvalid, match=r"\(\d+ problems; first"):
+        read_baseline(many)
+
+
 def test_selection_prefers_exact_then_newest_older_prompt(record: RunRecord, tmp_path: Path) -> None:
     out = tmp_path / "baselines"
     save_baseline(variant(record, extract="extract@v1"), "extract", out, DAY)
@@ -201,7 +212,17 @@ def test_deltas_cover_top_level_ratios_and_mean_agreement(record: RunRecord) -> 
 
 
 @pytest.mark.parametrize(
-    ("value", "text"), [(0.05, "+0.05"), (-0.1234, "-0.12"), (0.0, "+0.00"), (-0.001, "+0.00"), (None, "n/a")]
+    ("value", "text"),
+    [
+        (0.05, "+0.05"),
+        (-0.1234, "-0.12"),
+        (0.0, "+0.00"),
+        (-0.0, "+0.00"),
+        (0.004, "+0.00"),
+        (-0.004, "-0.00"),  # a real drop keeps its sign though it rounds to zero
+        (-1e-12, "+0.00"),  # float noise from equal ratios is no change
+        (None, "n/a"),
+    ],
 )
 def test_delta_text_has_a_forced_sign(value: float | None, text: str) -> None:
     assert delta_text(value) == text
