@@ -6,19 +6,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import jinja2
+import jinja2.meta
 import pytest
 from eval_run_support import full_script, two_item_root, verify_responder
 from evals_support import SEEDED_LABELS, write_item
 from typer.testing import CliRunner
 
 from factcheck import cli
-from factcheck.cli import app
-from factcheck.config import ConfigError, Settings, get_settings
+from factcheck.cli import PROBE_VARIABLES, app
+from factcheck.config import ConfigError, Settings, StepName, get_settings
 from factcheck.evals.datasets import lock_new
 from factcheck.evals.store import new_run_id
 from factcheck.llm.client import LLMRequestError, LLMTimeout
 from factcheck.llm.fake import FakeLLMClient, Responder
-from factcheck.prompts.registry import PromptRegistry
+from factcheck.prompts.registry import PROMPTS_DIR, PromptRegistry, render
 
 runner = CliRunner()
 
@@ -542,3 +544,41 @@ def test_json_reports_an_abort(root: Path, tmp_path: Path, use_fake: FakeFactory
     assert run["complete"] is False
     assert run["aborted"] == {"step": "verify", "error_type": "LLMRequestError", "message": "model not found"}
     assert "newton" not in [i["item_id"] for i in records(tmp_path)[0]["items"]]
+
+
+# The probe that renders each prompt before spend (AC-2), and the quieter log default.
+
+
+@pytest.mark.parametrize("step", sorted(PROBE_VARIABLES))
+def test_probe_variables_cover_every_prompt_version(step: StepName) -> None:
+    env = jinja2.Environment()
+    files = sorted((PROMPTS_DIR / step).glob("v*.j2"))
+    assert files, f"no prompt files for {step}"
+    for path in files:
+        needed = jinja2.meta.find_undeclared_variables(env.parse(path.read_text(encoding="utf-8")))
+        missing = needed - set(PROBE_VARIABLES[step])
+        assert not missing, f"{path.name} uses {sorted(missing)}; add them to PROBE_VARIABLES[{step!r}]"
+
+
+def test_the_judge_probe_renders_the_traps_branch() -> None:
+    (message,) = render("judge@v1", **PROBE_VARIABLES["judge"])
+    assert "<traps>\nT0: x\n</traps>" in message.content
+    assert "k: x" in message.content
+    assert "E0: x" in message.content
+
+
+def test_evals_run_hides_info_logs_unless_a_level_is_set(
+    root: Path, use_fake: FakeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two_item_root(root)
+    use_fake({"verify@v1": verify_responder()})
+    quiet = runner.invoke(app, ["evals", "run", "--step", "verify"])
+    assert quiet.exit_code == 0, quiet.output
+    assert "seeded@v1 · 2 items" in quiet.stderr
+    assert "evals.run_started" not in quiet.stderr
+
+    monkeypatch.setenv("FACTCHECK_LOG_LEVEL", "INFO")
+    get_settings.cache_clear()
+    loud = runner.invoke(app, ["evals", "run", "--step", "verify"])
+    assert loud.exit_code == 0, loud.output
+    assert "evals.run_started" in loud.stderr
