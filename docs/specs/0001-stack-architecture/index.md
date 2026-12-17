@@ -36,7 +36,7 @@ Build a single `factcheck` package: a pipeline core that knows only small interf
 | Tests | pytest + pytest-asyncio, `FakeLLMClient`, one opt in `live` marked test | Deterministic and offline by default; the same fake powers fault injection (M3). |
 | Web framework (Release 3) | FastAPI | Already decided in BRIEF §10. |
 | Primary DB (Release 3) | Postgres 17 | Already decided; one DB for data and, if #9 picks it, the queue. |
-| DB access (Release 3) | SQLAlchemy 2 async + psycopg 3 + Alembic | Typed models plus raw SQL where it matters (`ON CONFLICT DO NOTHING`, `FOR UPDATE SKIP LOCKED`); real migrations. |
+| DB access (Release 3) | SQLAlchemy 2 async + psycopg 3 + Alembic | SQLAlchemy Core tables with no ORM classes, behind the `Store` port, so raw SQL is used where it matters (`ON CONFLICT`, `FOR UPDATE SKIP LOCKED`); real migrations. Details in [spec 0007](../0007-data-model/index.md). |
 | Local infra (Release 3) | Docker Compose, `postgres:17` with a named volume | One command up or down; easy to reset between fault injection runs. |
 | Hosting | Local only; a `Dockerfile` (uv based) ships with the scaffold | No user facing surface before Release 5; picking a host is deferred. |
 | Queue | Decided in spec for #9 (job queue & outbox) | Not decided here. |
