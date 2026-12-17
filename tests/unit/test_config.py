@@ -152,3 +152,36 @@ def test_evals_runs_dir_default_and_env_override(monkeypatch: pytest.MonkeyPatch
     assert make().evals.runs_dir == Path("evals/runs")
     monkeypatch.setenv("FACTCHECK_EVALS__RUNS_DIR", "/tmp/runs")
     assert make().evals.runs_dir == Path("/tmp/runs")
+
+
+DSN = "postgresql+psycopg://factcheck:s3cret@localhost:5432/factcheck"
+
+
+def test_database_defaults() -> None:
+    s = make()
+    assert s.database_url is None
+    assert s.db_pool_size == 10
+
+
+def test_database_url_is_a_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FACTCHECK_DATABASE_URL", DSN)
+    s = make()
+    assert s.require_database_url() == DSN
+    assert "s3cret" not in repr(s)
+    assert "s3cret" not in str(s.model_dump())
+
+
+def test_require_database_url_when_unset_names_the_variable() -> None:
+    with pytest.raises(ConfigError, match=r"FACTCHECK_DATABASE_URL.*postgresql\+psycopg://"):
+        make().require_database_url()
+
+
+@pytest.mark.parametrize("url", ["postgresql://u:p@h/db", "sqlite:///x.db", ""])
+def test_require_database_url_rejects_other_drivers(url: str) -> None:
+    with pytest.raises(ConfigError, match=r"FACTCHECK_DATABASE_URL.*postgresql\+psycopg://"):
+        make(database_url=url).require_database_url()
+
+
+def test_db_pool_size_must_be_positive() -> None:
+    with pytest.raises(ValidationError):
+        make(db_pool_size=0)

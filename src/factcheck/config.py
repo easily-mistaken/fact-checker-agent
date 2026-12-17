@@ -17,6 +17,7 @@ type StepName = Literal["extract", "verify", "synth", "judge", "ping"]
 type PromptVersion = Annotated[str, Field(pattern=r"^v[1-9][0-9]*$")]
 
 STEPS: tuple[StepName, ...] = ("extract", "verify", "synth", "judge", "ping")
+DATABASE_URL_PREFIX = "postgresql+psycopg://"
 
 
 class ConfigError(Exception):
@@ -121,7 +122,9 @@ class Settings(BaseSettings):
     allow_unlocked_prompts: bool = False
     log_format: Literal["auto", "pretty", "json"] = "auto"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
-    database_url: str | None = None
+    database_url: SecretStr | None = None
+    """`postgresql+psycopg://` DSN (spec 0007). A secret, so it never shows in logs or reprs."""
+    db_pool_size: PositiveInt = 10
 
     @model_validator(mode="after")
     def _ping_inherits_verify(self) -> "Settings":
@@ -130,6 +133,15 @@ class Settings(BaseSettings):
         if "effort" not in self.ping.model_fields_set:
             self.ping.effort = self.verify.effort
         return self
+
+    def require_database_url(self) -> str:
+        """The database URL, checked before any connection is opened. Raises `ConfigError` if unset or not psycopg."""
+        url = self.database_url.get_secret_value() if self.database_url is not None else ""
+        if not url:
+            raise ConfigError(f"FACTCHECK_DATABASE_URL is not set; expected a URL starting with {DATABASE_URL_PREFIX}")
+        if not url.startswith(DATABASE_URL_PREFIX):
+            raise ConfigError(f"FACTCHECK_DATABASE_URL must start with {DATABASE_URL_PREFIX}")
+        return url
 
     def step(self, name: StepName) -> StepConfig:
         return getattr(self, name)

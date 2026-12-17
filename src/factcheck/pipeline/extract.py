@@ -37,6 +37,15 @@ def normalize_line_endings(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def canonical_article_text(text: str) -> str:
+    """The stored form of an article: LF line endings, no leading or trailing whitespace.
+
+    `article_id_for(t) == article_id_for(canonical_article_text(t))`, and this is idempotent.
+    Spans from `extract_claims` on a canonical body index into that body.
+    """
+    return normalize_line_endings(text).strip()
+
+
 def article_id_for(text: str) -> str:
     """sha256 hex of the LF normalized text, stripped of leading and trailing whitespace, UTF-8 encoded."""
     return hashlib.sha256(normalize_line_endings(text).strip().encode("utf-8")).hexdigest()

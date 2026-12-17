@@ -26,7 +26,7 @@ uv run factcheck ping --all-models # one typed call per step's model (needs OPEN
 uv run factcheck prompts lock     # freeze new prompt versions in prompts/lock.json
 uv run factcheck evals check      # check the eval datasets' labels and locks (--set seeded|adversarial; exit 2 on any problem; no API key)
 uv run factcheck evals lock       # freeze new dataset versions in evals/datasets/lock.json
-uv run factcheck evals run        # score extraction and verification on the datasets (--set, --step extract|verify, --item, --save-baseline, --against, --json; paid, use --item to keep it cheap; exit 1 on a failed item step or abort; needs OPENAI_API_KEY)
+uv run factcheck evals run        # score extraction and verification on the datasets (--set, --step extract|verify, --item, --save-baseline, --against, --json; paid, use --item to keep it cheap; exit 1 on a failed item step or abort; logs warnings only unless FACTCHECK_LOG_LEVEL is set; needs OPENAI_API_KEY)
 uv run pytest                     # offline tests (live tests excluded by default)
 uv run pytest -m live             # live OpenAI tests (paid)
 uv run ruff check . && uv run ruff format .   # lint + format
@@ -45,6 +45,7 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title/index.md`.
 - Every LLM call goes through `LLMClient.complete` with a Pydantic schema and a `prompt_id`. IDs and spans are computed in code, never by the LLM.
 - `evals/` may import `pipeline`, `llm.client`, `prompts.registry`, `models`, and `config`; it never imports `typer` or `rich` and maps no exit codes (enforced by `tests/unit/test_import_boundary.py`).
 - Prompts are `prompts/<name>/v<N>.j2`, ID `<name>@v<N>`. Never edit a locked version; add `v<N+1>` and run `prompts lock`.
+- A new variable in an eval step's prompt template (`extract`, `judge`, `verify`) also goes in `PROBE_VARIABLES` in `cli.py`, which renders each prompt before any spend; a test fails otherwise.
 - Eval datasets are `evals/datasets/<set>/<item>/` (`article.md` + `labels.toml`; labelling guide in `evals/datasets/README.md`), set ID `<set>@v<N>`. Quotes anchor labels and spans are computed in code. Never edit a locked version; bump `version` in `dataset.toml` and run `evals lock`. CI fails on a broken label or an unlocked edit.
 - Eval runs write a record to `evals/runs/` (git ignored). Baselines live in `evals/baselines/<set>@v<N>/` and are committed; only `evals run --save-baseline` writes them, from a complete run on a locked dataset and locked prompts. Never hand edit a baseline; save a new one.
 - Types: Pyright strict on `src/` and `tests/`; every function annotated, no implicit `Any`. Use 3.13 syntax (`type` aliases, PEP 695 generics). Keep the scaffold layout; new edges are sibling subpackages, not new layers.

@@ -21,6 +21,7 @@ from rich.table import Table
 from rich.text import Text
 
 from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
+from factcheck.db.migrate import MigrationError, current_revision, upgrade
 from factcheck.evals.datasets import DATASET_NAMES, Dataset, DatasetInvalid, DatasetName, check_datasets, lock_new
 from factcheck.evals.harness import Plan, plan_for, run_eval, select_items, used_steps
 from factcheck.evals.scoring import CategoryScores, EvalStep, ExtractionScores, Ratio, VerificationScores, deltas
@@ -51,6 +52,8 @@ prompts_app = typer.Typer(no_args_is_help=True, help="Manage versioned prompt fi
 app.add_typer(prompts_app, name="prompts")
 evals_app = typer.Typer(no_args_is_help=True, help="Check, lock, and score against the hand labelled eval datasets.")
 app.add_typer(evals_app, name="evals")
+db_app = typer.Typer(no_args_is_help=True, help="Manage the Postgres schema (needs FACTCHECK_DATABASE_URL).")
+app.add_typer(db_app, name="db")
 
 out = Console()
 err = Console(stderr=True)
@@ -497,6 +500,42 @@ def prompts_lock() -> None:
         out.print("nothing to lock")
     if problems:
         raise typer.Exit(1)
+
+
+def database_url_or_exit() -> str:
+    try:
+        return _settings().require_database_url()
+    except ConfigError as exc:
+        err.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from exc
+
+
+def exit_on_migration_error(exc: MigrationError) -> NoReturn:
+    err.print(Text(str(exc), style="red"))
+    raise typer.Exit(1) from exc
+
+
+@db_app.command("upgrade")
+def db_upgrade() -> None:
+    """Bring the schema to the latest migration. Safe to run again."""
+    url = database_url_or_exit()
+    try:
+        upgrade(url)
+        revision = current_revision(url)
+    except MigrationError as exc:
+        exit_on_migration_error(exc)
+    out.print(f"database at revision {revision or 'none'}")
+
+
+@db_app.command("current")
+def db_current() -> None:
+    """Print the schema revision the database is at, or `none`."""
+    url = database_url_or_exit()
+    try:
+        revision = current_revision(url)
+    except MigrationError as exc:
+        exit_on_migration_error(exc)
+    out.print(revision or "none")
 
 
 SET_HELP = "Only this set: seeded or adversarial. Default: every set present."

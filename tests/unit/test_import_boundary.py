@@ -9,7 +9,8 @@ def test_pipeline_side_imports_do_not_load_edge_libraries() -> None:
         "import factcheck.pipeline, factcheck.pipeline.extract, factcheck.pipeline.spans\n"
         "import factcheck.llm.client, factcheck.prompts.registry\n"
         "import factcheck.models, factcheck.config\n"
-        "edges = ('openai', 'typer', 'fastapi', 'sqlalchemy', 'factcheck.evals')\n"
+        "edges = ('openai', 'typer', 'fastapi', 'sqlalchemy', 'psycopg', 'alembic',\n"
+        "         'factcheck.evals', 'factcheck.store')\n"
         "print(','.join(m for m in edges if m in sys.modules))\n"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
@@ -30,6 +31,36 @@ def test_evals_modules_do_not_load_the_cli_libraries() -> None:
         "for m in pkgutil.iter_modules(factcheck.evals.__path__):\n"
         "    importlib.import_module(f'factcheck.evals.{m.name}')\n"
         "loaded = [m for m in sys.modules if m.split('.')[0] in ('typer', 'rich') and sys.modules[m] is not None]\n"
+        "print(','.join(sorted(loaded)))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == ""
+
+
+def test_store_port_loads_no_database_driver() -> None:
+    """`store.py` is the port: it imports only `models`, so callers never load SQLAlchemy or psycopg (spec 0007)."""
+    code = (
+        "import sys\n"
+        "import factcheck.store\n"
+        "print(','.join(m for m in ('sqlalchemy', 'psycopg', 'alembic', 'factcheck.db') if m in sys.modules))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == ""
+
+
+def test_db_modules_do_not_load_the_cli_llm_or_eval_libraries() -> None:
+    """`db/` never imports typer, rich, openai, fastapi, or evals (spec 0007, AC-21). Each is blocked outright."""
+    code = (
+        "import sys, pkgutil, importlib\n"
+        "blocked = ('typer', 'rich', 'openai', 'fastapi', 'factcheck.evals')\n"
+        "for name in blocked:\n"
+        "    sys.modules[name] = None\n"
+        "import factcheck.db\n"
+        "for m in pkgutil.iter_modules(factcheck.db.__path__):\n"
+        "    importlib.import_module(f'factcheck.db.{m.name}')\n"
+        "loaded = [m for m in sys.modules if m.split('.')[0] in blocked and sys.modules[m] is not None]\n"
+        "loaded += [m for m in sys.modules if m.startswith('factcheck.evals') and sys.modules[m] is not None]\n"
         "print(','.join(sorted(loaded)))\n"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

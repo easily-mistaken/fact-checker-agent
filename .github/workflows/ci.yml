@@ -14,6 +14,24 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # Postgres for the `db` tests (spec 0007). UTF8 so ck_articles_id_hash hashes the bytes Python does.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: factcheck
+          POSTGRES_PASSWORD: factcheck
+          POSTGRES_DB: factcheck_test
+          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U factcheck -d factcheck_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      FACTCHECK_TEST_DATABASE_URL: postgresql+psycopg://factcheck:factcheck@localhost:5432/factcheck_test
     steps:
       - uses: actions/checkout@v7
 
@@ -33,6 +51,6 @@ jobs:
       - name: Typecheck
         run: uv run pyright
 
-      # Offline only: `live` tests are excluded by default and need a paid OpenAI key.
+      # `live` tests are excluded by default and need a paid OpenAI key. `db` tests use the service above.
       - name: Test
         run: uv run pytest
