@@ -73,4 +73,5 @@ Decisions made in design without a separate question, each with its runner up:
 - **Sync Alembic env with the same `postgresql+psycopg` URL.** It's simpler than an async env.py, and psycopg 3 serves both. Runner up: async env with `run_sync`.
 - **A separate `FACTCHECK_TEST_DATABASE_URL` and a `factcheck_test` database.** Tests truncate freely without touching dev data. Runner up: deriving the test DB name from the main URL, which is implicit and breaks in CI.
 - **`last_error` truncated to 1000 characters.** It bounds a pathological message. Runner up: unbounded text.
+- **`file_template = %%(rev)s_%%(slug)s` in `alembic.ini`.** Added during the build. A new revision file gets a short readable name that starts with its revision ID (`0002_add_runs.py`), so files sort in order. It only affects writing revisions and holds no URL. Runner up: Alembic's default name, which starts with a random hash.
 - **No extra secondary indexes now.** Every query uses a key; #9 adds the status index the queue needs. Runner up: a speculative partial index on active statuses.
