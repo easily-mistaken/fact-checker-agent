@@ -18,7 +18,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 5 | Report synthesis & CLI run | Release 1 | done |
 | 6 | Eval datasets | Release 2 | done |
 | 7 | Eval harness & scoring | Release 2 | done |
-| 8 | Data model | Release 3 | in-progress |
+| 8 | Data model | Release 3 | done |
 | 9 | Job queue & outbox | Release 3 | planned |
 | 10 | Resumable pipeline worker | Release 3 | planned |
 | 11 | Article API | Release 3 | planned |
@@ -120,7 +120,7 @@ spec [0006](../specs/0006-eval-harness-scoring/index.md) · code in `src/factche
 
 ## Release 3: Async service (M2)
 
-### 8. Data model · in-progress
+### 8. Data model · done
 Postgres tables for articles, claims, votes, and reports: status lifecycles, a content addressed article ID, unique keys that make every write idempotent, and the prompt version and model ID on every vote and report.
 **Done when:** the schema supports resume from any state, one vote per `(claim, sample)` enforced by a constraint, and a retry count and error on failed articles, without a breaking migration later.
 spec [0007](../specs/0007-data-model/index.md) · code in [src/factcheck/db/](../../src/factcheck/db/) and [src/factcheck/store.py](../../src/factcheck/store.py)
@@ -131,8 +131,8 @@ spec [0007](../specs/0007-data-model/index.md) · code in [src/factcheck/db/](..
   - [x] Store skateboard: `store.py` port and errors, `PostgresStore` article create, read, transition, and mark failed against real Postgres (AC-8 to AC-11, AC-20)
   - [x] Idempotent writes and reads: extraction, vote tasks, untallied claims, votes, tallies, report, and the `get_result` round trip (AC-12 to AC-17)
   - [x] Guarantees: constraint rejection tests, resume matrix, CI Postgres service, import boundary, and logging (AC-18 to AC-22)
-- [ ] Verify it: `/check verify data model`
-- [ ] Test it: `/test data model`
+- [x] Verify it: `/check verify data model`
+- [x] Test it: `/test data model`
 
 ### 9. Job queue & outbox · needs a decision
 Store the article and enqueue it atomically, so a crash between the two never strands work. Settles the open queue decision (Postgres `SKIP LOCKED`, Redis, or SQS).

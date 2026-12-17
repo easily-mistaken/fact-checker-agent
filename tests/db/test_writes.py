@@ -10,7 +10,7 @@ from sqlalchemy import Engine, text
 from factcheck.db.store import PostgresStore
 from factcheck.models import Claim, ClaimVerdict, ExtractionResult, Verdict, VerdictCounts, VoteTask
 from factcheck.pipeline.extract import article_id_for
-from factcheck.store import ArticleNotFound, ClaimNotFound
+from factcheck.store import ArticleNotFound, ClaimNotFound, StoreIntegrityError
 
 pytestmark = pytest.mark.db
 
@@ -164,6 +164,30 @@ async def test_vote_checks_claim_and_sample_range(store: PostgresStore, raw: Eng
         await store.save_vote(ok_vote("not-a-uuid", 0))
     with pytest.raises(ValueError, match="sample_idx"):
         await store.save_vote(ok_vote(ext.claims[0].id, K))
+    assert count(raw, "votes") == 0
+
+
+async def test_a_nul_in_claim_text_is_a_store_integrity_error_and_writes_nothing(
+    store: PostgresStore, raw: Engine
+) -> None:
+    # covers: AC-8 (a psycopg DataError maps to StoreIntegrityError with no constraint; the transaction rolls back)
+    await store.create_article(BODY, k=K)
+    ext = extraction(BODY, n_claims=2)
+    bad = ext.model_copy(update={"claims": [ext.claims[0], ext.claims[1].model_copy(update={"text": "a\x00b"})]})
+    with pytest.raises(StoreIntegrityError) as caught:
+        await store.save_extraction(bad)
+    assert caught.value.constraint is None
+    assert (count(raw, "extractions"), count(raw, "claims")) == (0, 0)
+    assert await store.save_extraction(ext), "the failed write left nothing behind, so a clean retry inserts"
+
+
+async def test_a_nul_in_a_vote_raw_response_is_a_store_integrity_error(store: PostgresStore, raw: Engine) -> None:
+    # covers: AC-8
+    ext = await stored(store)
+    vote = ok_vote(ext.claims[0].id, 0).model_copy(update={"raw_response": '{"x": "\x00"}'})
+    with pytest.raises(StoreIntegrityError) as caught:
+        await store.save_vote(vote)
+    assert caught.value.constraint is None
     assert count(raw, "votes") == 0
 
 

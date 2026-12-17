@@ -12,7 +12,7 @@ export FACTCHECK_TEST_DATABASE_URL=postgresql+psycopg://factcheck:factcheck@loca
 - [x] Run `docker compose up -d`, then `docker compose ps` → one `postgres` service, `healthy`, port 5432 → AC-1
 - [x] Run `docker compose exec postgres psql -U factcheck -l` → `factcheck` and `factcheck_test` both listed, `UTF8`, `C.UTF-8` → AC-1
 - [x] Look in `pyproject.toml` → it has `sqlalchemy[asyncio]`, `psycopg[binary]`, and `alembic`; `.env.example` has both URLs, each with a comment → AC-1
-- [ ] Look in `alembic.ini` → it sets only `script_location`, `file_template`, and logging, with no URL → AC-4
+- [x] Look in `alembic.ini` → it sets only `script_location`, `file_template`, and logging, with no URL → AC-4
 
 ## Commands
 - [x] `uv run factcheck db upgrade` run twice → `database at revision 0001` both times, exit 0 → AC-5
@@ -29,7 +29,7 @@ export FACTCHECK_TEST_DATABASE_URL=postgresql+psycopg://factcheck:factcheck@loca
 - [x] `uv run pytest tests/db/test_constraints.py` → every named CHECK, PK, UQ, and FK in the live schema rejects a raw SQL row by name, including the one sided null cases → AC-18
 - [x] `uv run pytest tests/db/test_resume.py` → all ten stored states read back correctly; no task ever for a sample with an ok vote; `verifying` from `queued` succeeds exactly when an extraction exists → AC-19
 - [x] `unset FACTCHECK_TEST_DATABASE_URL; uv run pytest` → green, `db` tests skipped with reason `FACTCHECK_TEST_DATABASE_URL not set` → AC-20
-- [ ] Push the branch → the CI job starts a `postgres:17` service and the `db` tests run (not skipped) → AC-20
+- [x] Push the branch → the CI job starts a `postgres:17` service and the `db` tests run (not skipped) → AC-20
 - [x] `uv run pytest tests/unit/test_import_boundary.py` → `pipeline/` loads no db libraries or `factcheck.store`; `factcheck.store` loads no SQLAlchemy or psycopg; `factcheck.db` loads no typer, rich, openai, fastapi, or evals → AC-21
 - [x] `uv run pytest tests/db/test_logging.py` → the seven `store.*` events, each with `article_id` (and `claim_id` on vote and tally), and no body, claim text, quote, reasoning, summary, error message, raw response, or URL in any log → AC-22
 

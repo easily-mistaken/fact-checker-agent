@@ -1,7 +1,7 @@
 # 0007. Postgres data model and the idempotent Store port
 
 **Date**: 2026-12-16
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
