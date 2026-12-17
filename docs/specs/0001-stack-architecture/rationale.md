@@ -55,7 +55,7 @@ The pure core with adapters is what lets the Skateboard approach work here. The 
 
 Settings driven model IDs, reasoning effort, and prompt versions follow from the reproducibility force and from your M1 plan to compare models per step. Frozen, hash locked prompt files make "`extract@v1`" mean one exact text forever (basis: immutable versioned artifacts). Per step model choice follows the cost shape: one extraction call deserves a stronger model, while 60 verify calls per article want the cheapest tier with the highest rate limit. Sizes and prices come from the landscape check (see References); the ping gate exists because those IDs weren't independently confirmed.
 
-Release 3 choices are fixed now only where a scaffold decision depends on them. SQLAlchemy 2 async with psycopg 3 and Alembic gives typed models for CRUD and raw SQL for `ON CONFLICT` and `SKIP LOCKED` (basis: ORM for CRUD, SQL for complexity). Postgres in Docker Compose keeps a disposable database for chaos runs. The queue and the frontend each have their own spec.
+Release 3 choices are fixed now only where a scaffold decision depends on them. SQLAlchemy 2 async with psycopg 3 and Alembic gives typed models for CRUD and raw SQL for `ON CONFLICT` and `SKIP LOCKED` (basis: ORM for CRUD, SQL for complexity). Spec 0007 later narrowed this to SQLAlchemy Core with no ORM classes: the Store's writes are mostly `ON CONFLICT` and compare and set updates, and Pydantic models already give the typed shapes, so mapped classes would only add a second copy of each type. Postgres in Docker Compose keeps a disposable database for chaos runs. The queue and the frontend each have their own spec.
 
 ## References
 
