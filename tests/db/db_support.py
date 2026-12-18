@@ -3,11 +3,14 @@
 import uuid
 from collections.abc import Sequence
 
+from sqlalchemy import Engine, text
+
 from factcheck.config import Settings
 from factcheck.models import (
     Claim,
     ClaimVerdict,
     ExtractionResult,
+    Lease,
     Report,
     Verdict,
     VerdictCounts,
@@ -16,13 +19,48 @@ from factcheck.models import (
 )
 from factcheck.pipeline.extract import article_id_for, canonical_article_text
 from factcheck.pipeline.voting import tally
+from factcheck.store import Store
 
 K = 3
+POOL_SIZE = 12
+"""At least 12 connections, so ten racing claimers never queue on the pool (spec 0008, AC-8)."""
 
 
 def store_settings(url: str) -> Settings:
     # `_env_file` is a real pydantic-settings init argument that Pyright's model signature does not know.
-    return Settings(_env_file=None, database_url=url)  # pyright: ignore[reportCallIssue]
+    return Settings(_env_file=None, database_url=url, db_pool_size=POOL_SIZE)  # pyright: ignore[reportCallIssue]
+
+
+def expire_lease(raw: Engine, article_id: str) -> None:
+    """Make one leased row's lease expired, by raw SQL scoped to it; tests never sleep (spec 0008, AC-15)."""
+    with raw.begin() as conn:
+        changed = conn.execute(
+            text(
+                "UPDATE articles SET lease_expires_at = now() - interval '1 second'"
+                " WHERE id = :id AND lease_token IS NOT NULL"
+            ),
+            {"id": article_id},
+        ).rowcount
+    assert changed == 1, "no lease to expire"
+
+
+def make_available(raw: Engine, article_id: str) -> None:
+    """Move one row's `available_at` into the past, as if its requeue delay had run out."""
+    with raw.begin() as conn:
+        conn.execute(
+            text("UPDATE articles SET available_at = now() - interval '1 second' WHERE id = :id"), {"id": article_id}
+        )
+
+
+async def claim(
+    store: Store, body: str, *, k: int = K, worker_id: str = "test-worker", lease_s: int = 60, max_attempts: int = 3
+) -> Lease:
+    """Create the article and claim it (spec 0008, AC-16). Fails the test if another article was claimed."""
+    article, _ = await store.create_article(body, k=k)
+    lease = await store.claim_next(worker_id=worker_id, lease_s=lease_s, max_attempts=max_attempts)
+    assert lease is not None, "nothing was claimable"
+    assert lease.article.id == article.id, "claimed a different article; is another one still queued?"
+    return lease
 
 
 BODY = canonical_article_text("Marie Curie was born in Warsaw in 1867.\nShe won the Nobel Prize in Physics in 1903.\n")

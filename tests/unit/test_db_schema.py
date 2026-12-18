@@ -12,8 +12,8 @@ from sqlalchemy import CheckConstraint, Enum, ForeignKeyConstraint, PrimaryKeyCo
 
 from factcheck.db.schema import NAMING_CONVENTION, metadata
 
-# covers: AC-3 (CHECK counts per table from the spec's CHECK constraints list)
-CHECKS_PER_TABLE = {"articles": 7, "extractions": 3, "claims": 10, "votes": 7, "reports": 5}
+# covers: AC-3 (CHECK counts per table from the spec's CHECK constraints list; spec 0008 adds four lease CHECKs)
+CHECKS_PER_TABLE = {"articles": 11, "extractions": 3, "claims": 10, "votes": 7, "reports": 5}
 
 
 def test_metadata_holds_exactly_the_five_tables() -> None:
@@ -72,3 +72,19 @@ def test_no_column_uses_a_native_enum() -> None:
     # covers: AC-3 (statuses and verdicts are text with CHECKs, never Postgres ENUM types)
     enums = [f"{t.name}.{c.name}" for t in metadata.tables.values() for c in t.columns if isinstance(c.type, Enum)]
     assert enums == []
+
+
+def test_articles_has_the_queue_lease_checks_and_partial_indexes() -> None:
+    # covers: spec 0008 AC-3
+    articles = metadata.tables["articles"]
+    checks = {str(c.name) for c in articles.constraints if isinstance(c, CheckConstraint)}
+    assert checks >= {
+        "ck_articles_lease_all_or_none",
+        "ck_articles_lease_running",
+        "ck_articles_lease_terminal",
+        "ck_articles_lease_owner",
+    }
+    indexes = {str(ix.name): ix for ix in articles.indexes}
+    assert [c.name for c in indexes["ix_articles_claimable"].columns] == ["available_at", "created_at"]
+    assert [c.name for c in indexes["ix_articles_lease_expires_at"].columns] == ["lease_expires_at"]
+    assert all(ix.dialect_options["postgresql"]["where"] is not None for ix in indexes.values())

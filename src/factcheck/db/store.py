@@ -1,24 +1,45 @@
-"""`PostgresStore`, the one `Store` adapter (spec 0007, AC-8 to AC-17, AC-22).
+"""`PostgresStore`, the one `Store` adapter (spec 0007, AC-8 to AC-17, AC-22; the job queue from spec 0008).
 
 Each method runs in its own transaction. Writes use READ COMMITTED; the reads (`get_article`,
 `vote_tasks`, `untallied_claims`, `get_result`) run every statement in one REPEATABLE READ
 transaction, so they see one snapshot. Every SQLAlchemy and psycopg error is mapped to a
 `StoreError`, so no SQLAlchemy type crosses a public method.
+
+Status writes are fenced: `transition` and `mark_failed` compare `lease_token` in the same `UPDATE`.
+Every lease time comes from the database clock. The lease token is never logged and never put on an
+`Article`.
 """
 
+import math
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Self
 
 import psycopg
 import structlog
-from sqlalchemy import ColumnElement, RowMapping, and_, case, exists, func, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Double,
+    RowMapping,
+    Text,
+    and_,
+    case,
+    cast,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
+from sqlalchemy.sql.dml import ReturningUpdate
 
 from factcheck.config import Settings
 from factcheck.db.schema import articles, claims, extractions, reports, votes
@@ -30,16 +51,19 @@ from factcheck.models import (
     Claim,
     ClaimVerdict,
     ExtractionResult,
+    Lease,
     Report,
     UntalliedClaim,
     VerdictCounts,
     Vote,
     VoteTask,
+    is_canonical_uuid,
 )
 from factcheck.pipeline.extract import article_id_for, canonical_article_text
 from factcheck.store import (
     ArticleNotFound,
     ClaimNotFound,
+    LeaseLost,
     StoreError,
     StoreIntegrityError,
     StoreUnavailable,
@@ -50,6 +74,17 @@ log = structlog.get_logger(__name__)
 MAX_ERROR_CHARS = 1000
 UNTALLIED: tuple[str, ...] = ("pending", "failed")
 RUNNING: tuple[ArticleStatus, ...] = ("extracting", "verifying", "synthesising")
+LEASABLE: tuple[ArticleStatus, ...] = ("queued", *RUNNING)
+MAX_LEASE_S = 86400
+MAX_DELAY_S = 86400
+MAX_ATTEMPTS = 100
+MAX_WORKER_ID_CHARS = 200
+NO_LEASE = {"lease_token": None, "lease_owner": None, "lease_expires_at": None}
+RECOVERY_OUTCOMES = {
+    ("queued", None): "requeued",
+    ("failed", "LeaseExpired"): "failed_lease_expired",
+    ("failed", "AttemptsExhausted"): "failed_attempts_exhausted",
+}
 
 CLAIM_COLUMNS = ("id", "article_id", "idx", "text", "quote", "span_start", "span_end", "span_match", "span_score")
 VOTE_COLUMNS = tuple(c.name for c in votes.c if c.name not in ("created_at", "updated_at"))
@@ -78,6 +113,27 @@ async def _mapped_errors() -> AsyncGenerator[None]:
         raise StoreUnavailable(f"database unavailable: {type(exc).__name__}") from exc
     except (SQLAlchemyError, psycopg.Error) as exc:
         raise StoreError(f"database error: {type(exc).__name__}") from exc
+
+
+def _article_of(row: RowMapping) -> Article:
+    """The `Article` for a row, without `lease_token`: the token is a capability only the claimer holds."""
+    return Article.model_validate({name: value for name, value in row.items() if name != "lease_token"})
+
+
+def _token(lease_token: str) -> uuid.UUID:
+    if not is_canonical_uuid(lease_token):
+        raise ValueError("lease_token must be a canonical lowercase UUID")
+    return uuid.UUID(lease_token)
+
+
+def _check_lease_s(lease_s: int) -> None:
+    if not 1 <= lease_s <= MAX_LEASE_S:
+        raise ValueError(f"lease_s must be in 1..{MAX_LEASE_S}, got {lease_s}")
+
+
+def _seconds_from(start: ColumnElement[datetime], seconds: float) -> ColumnElement[datetime]:
+    """`start + make_interval(secs => seconds)`, on the database clock."""
+    return start + func.make_interval(0, 0, 0, 0, 0, 0, cast(literal(float(seconds)), Double))
 
 
 def _claim(row: RowMapping) -> Claim:
@@ -161,7 +217,7 @@ class PostgresStore:
             created = row is not None
             if row is None:
                 row = (await conn.execute(select(articles).where(articles.c.id == article_id))).mappings().one()
-            article = Article.model_validate(dict(row))
+            article = _article_of(row)
         with structlog.contextvars.bound_contextvars(article_id=article_id):
             log.info("store.article_created", created=created)
         return article, created
@@ -173,28 +229,229 @@ class PostgresStore:
     @staticmethod
     async def _article(conn: AsyncConnection, article_id: str) -> Article | None:
         row = (await conn.execute(select(articles).where(articles.c.id == article_id))).mappings().one_or_none()
-        return None if row is None else Article.model_validate(dict(row))
+        return None if row is None else _article_of(row)
 
     @staticmethod
     async def _require_article(conn: AsyncConnection, article_id: str) -> None:
         if (await conn.execute(select(articles.c.id).where(articles.c.id == article_id))).first() is None:
             raise ArticleNotFound(article_id)
 
-    async def transition(self, article_id: str, to: ArticleStatus) -> bool:
+    @staticmethod
+    async def _held(conn: AsyncConnection, article_id: str, token: uuid.UUID, op: str) -> None:
+        """After a fenced `UPDATE` changed no row: raise `ArticleNotFound` or `LeaseLost`, or return if still held."""
+        row = (await conn.execute(select(articles.c.lease_token).where(articles.c.id == article_id))).first()
+        if row is None:
+            raise ArticleNotFound(article_id)
+        if row.lease_token != token:
+            with structlog.contextvars.bound_contextvars(article_id=article_id):
+                log.warning("queue.lease_lost", op=op)
+            raise LeaseLost(article_id)
+
+    # Queue
+
+    async def claim_next(self, *, worker_id: str, lease_s: int, max_attempts: int) -> Lease | None:
+        if not worker_id.strip() or len(worker_id) > MAX_WORKER_ID_CHARS or "\x00" in worker_id:
+            raise ValueError(f"worker_id must be non blank, at most {MAX_WORKER_ID_CHARS} characters, with no NUL")
+        _check_lease_s(lease_s)
+        if not 1 <= max_attempts <= MAX_ATTEMPTS:
+            raise ValueError(f"max_attempts must be in 1..{MAX_ATTEMPTS}, got {max_attempts}")
+        token = str(uuid.uuid4())
+        sweep = self._sweep(max_attempts)
+        candidate = (
+            select(articles.c.id)
+            .where(
+                articles.c.status == "queued",
+                articles.c.lease_token.is_(None),
+                articles.c.available_at <= func.now(),
+                articles.c.attempts < max_attempts,
+            )
+            .order_by(articles.c.available_at, articles.c.created_at)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+            .scalar_subquery()
+        )
+        claim = (
+            update(articles)
+            .where(articles.c.id == candidate)
+            .values(
+                lease_token=uuid.UUID(token),
+                lease_owner=worker_id,
+                # `clock_timestamp()`, not `now()`: a claim that waited on a lock still gets a full lease.
+                lease_expires_at=_seconds_from(func.clock_timestamp(), lease_s),
+                attempts=articles.c.attempts + 1,
+                updated_at=func.now(),
+            )
+            .returning(*articles.c)
+        )
+        async with self._write() as conn:
+            recovered = (await conn.execute(sweep)).mappings().all()
+            row = (await conn.execute(claim)).mappings().one_or_none()
+        # Logged after commit, so a rolled back claim never reports a recovery.
+        for r in recovered:
+            with structlog.contextvars.bound_contextvars(article_id=r["id"]):
+                log.warning(
+                    "queue.lease_recovered",
+                    outcome=RECOVERY_OUTCOMES[(r["status"], r["last_error_type"] if r["status"] == "failed" else None)],
+                    attempts=r["old_attempts"],
+                    lease_owner=r["old_lease_owner"],
+                )
+        if row is None:
+            return None
+        lease = Lease(article=_article_of(row), token=token)
+        with structlog.contextvars.bound_contextvars(article_id=lease.article.id):
+            log.info("queue.claimed", attempts=lease.article.attempts, lease_owner=worker_id)
+        return lease
+
+    @staticmethod
+    def _sweep(max_attempts: int) -> ReturningUpdate[str, str, str | None, int, str | None]:
+        """Recover expired leases and fail unleased `queued` rows at the cap (spec 0008, AC-6).
+
+        One statement: a locked CTE of stale rows (`SKIP LOCKED`, so two sweepers never take the same row)
+        feeding an `UPDATE ... FROM`, returning the CTE's old `attempts` and `lease_owner`. It never
+        changes `attempts`.
+        """
+        stale = (
+            select(articles.c.id, articles.c.status, articles.c.attempts, articles.c.lease_owner)
+            .where(
+                or_(
+                    articles.c.lease_expires_at < func.now(),
+                    and_(
+                        articles.c.status == "queued",
+                        articles.c.lease_token.is_(None),
+                        articles.c.attempts >= max_attempts,
+                    ),
+                )
+            )
+            .with_for_update(skip_locked=True)
+            .cte("stale")
+        )
+        at_cap = stale.c.attempts >= max_attempts
+        was_leased = stale.c.lease_owner.is_not(None)
+        attempt = cast(stale.c.attempts, Text)
+        return (
+            update(articles)
+            .where(articles.c.id == stale.c.id)
+            .values(
+                status=case((at_cap, "failed"), else_="queued"),
+                last_error_type=case(
+                    (and_(at_cap, was_leased), "LeaseExpired"),
+                    (at_cap, "AttemptsExhausted"),
+                    else_=articles.c.last_error_type,
+                ),
+                last_error=case(
+                    (and_(at_cap, was_leased), literal("lease expired after attempt ") + attempt),
+                    (at_cap, literal("requeued after attempt ") + attempt + literal(", the cap")),
+                    else_=articles.c.last_error,
+                ),
+                available_at=case((at_cap, articles.c.available_at), else_=func.now()),
+                updated_at=func.now(),
+                **NO_LEASE,
+            )
+            .returning(
+                articles.c.id,
+                articles.c.status,
+                articles.c.last_error_type,
+                stale.c.attempts.label("old_attempts"),
+                stale.c.lease_owner.label("old_lease_owner"),
+            )
+        )
+
+    async def heartbeat(self, article_id: str, *, lease_token: str, lease_s: int) -> bool:
+        token = _token(lease_token)
+        _check_lease_s(lease_s)
+        stmt = (
+            update(articles)
+            .where(articles.c.id == article_id, articles.c.lease_token == token)
+            .values(lease_expires_at=_seconds_from(func.clock_timestamp(), lease_s), updated_at=func.now())
+            .returning(articles.c.id)
+        )
+        async with self._write() as conn:
+            extended = (await conn.execute(stmt)).first() is not None
+            if not extended:
+                await self._require_article(conn, article_id)
+        with structlog.contextvars.bound_contextvars(article_id=article_id):
+            log.debug("queue.heartbeat", extended=extended)
+        return extended
+
+    async def requeue(
+        self, article_id: str, *, lease_token: str, delay_s: float = 0.0, refund_attempt: bool = False
+    ) -> None:
+        if not math.isfinite(delay_s) or not 0 <= delay_s <= MAX_DELAY_S:
+            raise ValueError(f"delay_s must be finite and in 0..{MAX_DELAY_S}, got {delay_s}")
+        token = _token(lease_token)
+        attempts = func.greatest(articles.c.attempts - 1, 0) if refund_attempt else articles.c.attempts
+        stmt = (
+            update(articles)
+            .where(articles.c.id == article_id, articles.c.status.in_(LEASABLE), articles.c.lease_token == token)
+            .values(
+                status="queued",
+                available_at=_seconds_from(func.now(), delay_s),
+                attempts=attempts,
+                updated_at=func.now(),
+                **NO_LEASE,
+            )
+            .returning(articles.c.id)
+        )
+        async with self._write() as conn:
+            if (await conn.execute(stmt)).first() is None:
+                await self._held(conn, article_id, token, "requeue")
+                raise StoreError(f"article {article_id} holds this lease but could not be requeued")
+        with structlog.contextvars.bound_contextvars(article_id=article_id):
+            log.info("queue.requeued", delay_s=delay_s, refund_attempt=refund_attempt)
+
+    async def transition(self, article_id: str, to: ArticleStatus, *, lease_token: str) -> bool:
         if to == "failed":
             raise ValueError("use mark_failed to move an article to failed")
+        if to == "queued":
+            raise ValueError("use requeue or requeue_failed to move an article to queued")
+        token = _token(lease_token)
         conditions: list[ColumnElement[bool]] = [
             articles.c.id == article_id,
             articles.c.status.in_(sorted(ALLOWED_FROM[to])),
+            articles.c.lease_token == token,
         ]
         guard = _status_guard(article_id, to)
         if guard is not None:
             conditions.append(guard)
-        started = case((articles.c.status == "queued", 1), else_=0) if to != "queued" else 0
+        values: dict[str, object] = {"status": to, "updated_at": func.now()}
+        if to == "done":
+            values |= NO_LEASE
+        stmt = update(articles).where(*conditions).values(values).returning(articles.c.id)
+        async with self._write() as conn:
+            changed = (await conn.execute(stmt)).first() is not None
+            if not changed:
+                await self._held(conn, article_id, token, "transition")
+        with structlog.contextvars.bound_contextvars(article_id=article_id):
+            log.info("store.transition", to=to, changed=changed)
+        return changed
+
+    async def mark_failed(self, article_id: str, *, lease_token: str, error_type: str, error: str) -> None:
+        token = _token(lease_token)
         stmt = (
             update(articles)
-            .where(*conditions)
-            .values(status=to, updated_at=func.now(), attempts=articles.c.attempts + started)
+            .where(articles.c.id == article_id, articles.c.status.in_(LEASABLE), articles.c.lease_token == token)
+            .values(
+                status="failed",
+                last_error_type=error_type,
+                last_error=error[:MAX_ERROR_CHARS],
+                updated_at=func.now(),
+                **NO_LEASE,
+            )
+            .returning(articles.c.id)
+        )
+        async with self._write() as conn:
+            if (await conn.execute(stmt)).first() is None:
+                await self._held(conn, article_id, token, "mark_failed")
+                # A held lease is always on a queued or running article (ck_articles_lease_terminal).
+                raise StoreError(f"article {article_id} holds this lease but could not be failed")
+        with structlog.contextvars.bound_contextvars(article_id=article_id):
+            log.warning("store.article_failed", error_type=error_type)
+
+    async def requeue_failed(self, article_id: str) -> bool:
+        stmt = (
+            update(articles)
+            .where(articles.c.id == article_id, articles.c.status == "failed")
+            .values(status="queued", attempts=0, available_at=func.now(), updated_at=func.now())
             .returning(articles.c.id)
         )
         async with self._write() as conn:
@@ -202,28 +459,7 @@ class PostgresStore:
             if not changed:
                 await self._require_article(conn, article_id)
         with structlog.contextvars.bound_contextvars(article_id=article_id):
-            log.info("store.transition", to=to, changed=changed)
-        return changed
-
-    async def mark_failed(self, article_id: str, *, error_type: str, error: str) -> bool:
-        stmt = (
-            update(articles)
-            .where(articles.c.id == article_id, articles.c.status.in_(RUNNING))
-            .values(
-                status="failed",
-                last_error_type=error_type,
-                last_error=error[:MAX_ERROR_CHARS],
-                updated_at=func.now(),
-            )
-            .returning(articles.c.id)
-        )
-        async with self._write() as conn:
-            changed = (await conn.execute(stmt)).first() is not None
-            if not changed:
-                await self._require_article(conn, article_id)
-        if changed:
-            with structlog.contextvars.bound_contextvars(article_id=article_id):
-                log.warning("store.article_failed", error_type=error_type)
+            log.info("queue.requeued_failed", changed=changed)
         return changed
 
     # Extraction

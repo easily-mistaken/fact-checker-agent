@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-16
 **Status**: Accepted
+**Amended by**: [0008](../0008-job-queue-leases/index.md) (lease fenced `transition` and `mark_failed`, attempts counted per claim, `requeue_failed`)
 
 ## Summary
 

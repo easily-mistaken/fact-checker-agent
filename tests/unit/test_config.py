@@ -185,3 +185,37 @@ def test_require_database_url_rejects_other_drivers(url: str) -> None:
 def test_db_pool_size_must_be_positive() -> None:
     with pytest.raises(ValidationError):
         make(db_pool_size=0)
+
+
+def test_queue_defaults_match_spec_0008() -> None:
+    q = make().queue
+    assert (q.lease_s, q.heartbeat_s, q.poll_interval_s, q.max_attempts) == (60, 20, 2.0, 3)
+
+
+def test_queue_reads_nested_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FACTCHECK_QUEUE__LEASE_S", "120")
+    monkeypatch.setenv("FACTCHECK_QUEUE__MAX_ATTEMPTS", "5")
+    q = make().queue
+    assert (q.lease_s, q.heartbeat_s, q.max_attempts) == (120, 20, 5)
+
+
+def test_queue_needs_two_heartbeats_per_lease() -> None:
+    with pytest.raises(ValidationError, match=r"FACTCHECK_QUEUE__HEARTBEAT_S.*FACTCHECK_QUEUE__LEASE_S"):
+        make(queue={"heartbeat_s": 40, "lease_s": 60})
+    assert make(queue={"heartbeat_s": 30, "lease_s": 60}).queue.heartbeat_s == 30
+
+
+@pytest.mark.parametrize(
+    "queue",
+    [
+        {"lease_s": 0},
+        {"lease_s": 86401, "heartbeat_s": 20},
+        {"heartbeat_s": 0},
+        {"poll_interval_s": 0},
+        {"max_attempts": 0},
+        {"max_attempts": 101},
+    ],
+)
+def test_queue_rejects_out_of_range_values(queue: dict[str, float]) -> None:
+    with pytest.raises(ValidationError):
+        make(queue=queue)

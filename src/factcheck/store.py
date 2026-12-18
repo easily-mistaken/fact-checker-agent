@@ -1,8 +1,11 @@
-"""The Store port (spec 0007): idempotent persistence for articles, extractions, votes, tallies, and reports.
+"""The Store port (spec 0007, amended by spec 0008): persistence and the job queue for articles.
 
 Imports only `models`, so callers never see SQL. `factcheck.db.store.PostgresStore` is the one adapter.
-Every write is safe to repeat: keyed inserts and compare and set updates return `False` instead of
-duplicating or overwriting. A precondition violation (a caller bug) raises `ValueError` and writes nothing.
+Data writes are safe to repeat: keyed inserts and compare and set updates return `False` instead of
+duplicating or overwriting. Status writes are fenced by the lease token from `claim_next`: only the
+current lease holder can move an article, and a stale or repeated status write raises `LeaseLost`.
+Only `create_article` (and `requeue_failed`) change status without a token. A precondition violation
+(a caller bug) raises `ValueError` and writes nothing.
 """
 
 from typing import Protocol
@@ -13,6 +16,7 @@ from factcheck.models import (
     ArticleStatus,
     ClaimVerdict,
     ExtractionResult,
+    Lease,
     Report,
     UntalliedClaim,
     Vote,
@@ -40,6 +44,17 @@ class ClaimNotFound(StoreError):
         self.claim_id = claim_id
 
 
+class LeaseLost(StoreError):
+    """The caller no longer holds the article's lease: it expired and was swept, or a later write cleared it.
+
+    The caller must stop working on the article at once.
+    """
+
+    def __init__(self, article_id: str) -> None:
+        super().__init__(f"the caller no longer holds the lease on article {article_id}")
+        self.article_id = article_id
+
+
 class StoreIntegrityError(StoreError):
     """A database constraint or data error rejected a write that passed the code checks.
 
@@ -58,12 +73,39 @@ class Store(Protocol):
 
     async def get_article(self, article_id: str) -> Article | None: ...
 
-    async def transition(self, article_id: str, to: ArticleStatus) -> bool:
-        """Compare and set the status when the move is legal and the stored rows back it. `False` means read again."""
+    async def claim_next(self, *, worker_id: str, lease_s: int, max_attempts: int) -> Lease | None:
+        """Sweep expired leases, then lease the next claimable `queued` article (attempts + 1). `None` if none."""
         ...
 
-    async def mark_failed(self, article_id: str, *, error_type: str, error: str) -> bool:
-        """Move a running article to `failed`, keeping the first 1000 characters of `error`."""
+    async def transition(self, article_id: str, to: ArticleStatus, *, lease_token: str) -> bool:
+        """Fenced compare and set of the status when the move is legal and the stored rows back it.
+
+        `False` means read again; `LeaseLost` means stop. Moving to `done` clears the lease.
+        """
+        ...
+
+    async def mark_failed(self, article_id: str, *, lease_token: str, error_type: str, error: str) -> None:
+        """Fenced move of a leased article to `failed`, keeping the first 1000 characters of `error`."""
+        ...
+
+    async def heartbeat(self, article_id: str, *, lease_token: str, lease_s: int) -> bool:
+        """Extend the lease to `lease_s` from now. `False` when the lease is lost; it never raises `LeaseLost`."""
+        ...
+
+    async def requeue(
+        self, article_id: str, *, lease_token: str, delay_s: float = 0.0, refund_attempt: bool = False
+    ) -> None:
+        """Fenced move of a leased article back to `queued`, claimable after `delay_s` seconds.
+
+        `refund_attempt` gives back the claim's attempt (a voluntary requeue). Keeps every stored row.
+        """
+        ...
+
+    async def requeue_failed(self, article_id: str) -> bool:
+        """The one unfenced way back from `failed`: `queued`, attempts 0, claimable now. Keeps every stored row.
+
+        `False` (and no change) when the article is not `failed`.
+        """
         ...
 
     async def save_extraction(self, result: ExtractionResult) -> bool:

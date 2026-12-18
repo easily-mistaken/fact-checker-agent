@@ -5,6 +5,7 @@ import uuid
 
 import pytest
 from db_support import BODY, K, body, extraction, failed_vote, ok_vote, report_for, tallied
+from db_support import claim as claim_article
 from sqlalchemy import Engine, text
 
 from factcheck.db.store import PostgresStore
@@ -49,9 +50,11 @@ async def test_concurrent_extractions_store_one(store: PostgresStore, raw: Engin
 
 
 async def test_zero_claim_extraction_counts_as_done(store: PostgresStore) -> None:
-    ext = await stored(store, n_claims=0)
+    lease = await claim_article(store, BODY, k=K)
+    ext = extraction(BODY, n_claims=0)
+    assert await store.save_extraction(ext)
     assert await store.vote_tasks(ext.article_id) == []
-    assert await store.transition(ext.article_id, "verifying")
+    assert await store.transition(ext.article_id, "verifying", lease_token=lease.token)
     result = await store.get_result(ext.article_id)
     assert result is not None
     assert result.extraction == ext
