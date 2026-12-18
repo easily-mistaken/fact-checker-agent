@@ -4,9 +4,11 @@ The URL comes from FACTCHECK_TEST_DATABASE_URL (env or `.env`), read once at imp
 root `isolated_env` fixture clears `FACTCHECK_` variables. Unset, every `db` test is skipped.
 """
 
+import logging
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
+import structlog
 from db_support import store_settings
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine, create_engine, pool, text
@@ -65,3 +67,17 @@ async def store(migrated: str, clean: None) -> AsyncIterator[PostgresStore]:
     s = await PostgresStore.connect(store_settings(migrated))
     yield s
     await s.aclose()
+
+
+@pytest.fixture(autouse=True)
+def all_levels() -> Iterator[None]:
+    """Let debug events through in every `db` test, whatever ran before it.
+
+    A CLI test configures structlog at INFO for the rest of the session, which would hide debug events
+    (`store.vote_saved` for a failed vote, `queue.heartbeat`) from `capture_logs` and make the logging
+    tests depend on test order. The saved config is restored after each test.
+    """
+    saved = structlog.get_config()
+    structlog.configure(wrapper_class=structlog.make_filtering_bound_logger(logging.DEBUG))
+    yield
+    structlog.configure(**saved)

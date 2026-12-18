@@ -5,8 +5,7 @@ Leases expire by raw SQL scoped to one row (`expire_lease`), never by sleeping.
 
 import asyncio
 import json
-import logging
-from collections.abc import Iterator, MutableMapping
+from collections.abc import MutableMapping
 from typing import Any
 
 import pytest
@@ -151,16 +150,6 @@ async def test_a_crash_loop_ends_failed_and_requeue_failed_revives_it(store: Pos
 # Logging (AC-16)
 
 
-@pytest.fixture
-def all_levels() -> Iterator[None]:
-    """Let debug events through even if an earlier test (a CLI run) configured structlog at INFO."""
-    saved = structlog.get_config()
-    structlog.configure(wrapper_class=structlog.make_filtering_bound_logger(logging.DEBUG))
-    yield
-    structlog.configure(**saved)
-
-
-@pytest.mark.usefixtures("all_levels")
 async def test_queue_events_carry_their_fields_and_never_the_token(store: PostgresStore, raw: Engine) -> None:
     with capture_logs(processors=[structlog.contextvars.merge_contextvars]) as logs:
         a = await claim_article(store, BODY, worker_id="worker-a")

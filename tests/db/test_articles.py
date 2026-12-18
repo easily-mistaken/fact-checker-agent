@@ -127,6 +127,38 @@ async def test_claim_next_takes_the_oldest_available_first(store: PostgresStore,
     assert [lease.article.id for lease in order if lease is not None] == [ids[2], ids[0], ids[1]]
 
 
+async def test_claim_next_breaks_an_available_at_tie_by_created_at(store: PostgresStore, raw: Engine) -> None:
+    """covers: AC-7 (`ORDER BY available_at, created_at`): equal availability falls back to the older row."""
+    ids = [(await store.create_article(body(n), k=K))[0].id for n in range(3)]
+    with raw.begin() as conn:
+        conn.execute(text("UPDATE articles SET available_at = now() - interval '1 hour'"))
+        for hours_old, aid in ((3, ids[1]), (2, ids[2]), (1, ids[0])):
+            conn.execute(
+                text("UPDATE articles SET created_at = now() - make_interval(hours => :h) WHERE id = :id"),
+                {"h": hours_old, "id": aid},
+            )
+    order = [await store.claim_next(worker_id="w", lease_s=60, max_attempts=3) for _ in range(3)]
+    assert [lease.article.id for lease in order if lease is not None] == [ids[1], ids[2], ids[0]]
+
+
+async def test_every_claim_issues_a_fresh_token_and_stores_it(store: PostgresStore, raw: Engine) -> None:
+    """covers: AC-7 (a new `uuid4()` per claim, written to the row, equal to `Lease.token`)."""
+    tokens: list[str] = []
+    lease = await claim(store, BODY)
+    for _ in range(3):
+        with raw.connect() as conn:
+            stored = conn.execute(
+                text("SELECT lease_token FROM articles WHERE id = :id"), {"id": lease.article.id}
+            ).scalar_one()
+        assert str(stored) == lease.token
+        tokens.append(lease.token)
+        await store.requeue(lease.article.id, lease_token=lease.token)
+        again = await store.claim_next(worker_id="w", lease_s=60, max_attempts=10)
+        assert again is not None
+        lease = again
+    assert len(set(tokens)) == len(tokens), "no two claims share a token"
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

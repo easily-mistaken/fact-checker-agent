@@ -19,7 +19,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 6 | Eval datasets | Release 2 | done |
 | 7 | Eval harness & scoring | Release 2 | done |
 | 8 | Data model | Release 3 | done |
-| 9 | Job queue & outbox | Release 3 | in-progress |
+| 9 | Job queue & outbox | Release 3 | done |
 | 10 | Resumable pipeline worker | Release 3 | planned |
 | 11 | Article API | Release 3 | planned |
 | 12 | Rate limit & retry policy | Release 4 | planned |
@@ -134,7 +134,7 @@ spec [0007](../specs/0007-data-model/index.md) · code in [src/factcheck/db/](..
 - [x] Verify it: `/check verify data model`
 - [x] Test it: `/test data model`
 
-### 9. Job queue & outbox · in-progress
+### 9. Job queue & outbox · done
 Store the article and enqueue it atomically, so a crash between the two never strands work. Settles the open queue decision (Postgres `SKIP LOCKED`, Redis, or SQS).
 **Done when:** a submitted article is always picked up exactly by one worker at a time, even after a crash right after insert; redelivery is safe.
 spec [0008](../specs/0008-job-queue-leases/index.md) · code in [src/factcheck/db/store.py](../../src/factcheck/db/store.py), [src/factcheck/store.py](../../src/factcheck/store.py), and migration `0002_queue_lease`
@@ -144,8 +144,8 @@ spec [0008](../specs/0008-job-queue-leases/index.md) · code in [src/factcheck/d
   - [x] Queue skateboard: `LeaseLost`, the new `Store` signatures, `claim_next` claim, fenced `transition` and `mark_failed`, existing tests moved to the claim helper (AC-4, AC-7, AC-10, AC-11, AC-16)
   - [x] Lease upkeep and recovery: `heartbeat`, `requeue` with delay and refund, `requeue_failed`, the capped sweep (AC-5, AC-6, AC-9, AC-12, AC-13)
   - [x] Guarantees: concurrency, crash and fence, crash loop, lease CHECK rejection tests, and `queue.*` logging (AC-8, AC-14 to AC-16)
-- [ ] Verify it: `/check verify job queue & outbox`
-- [ ] Test it: `/test job queue & outbox`
+- [x] Verify it: `/check verify job queue & outbox`
+- [x] Test it: `/test job queue & outbox`
 
 ### 10. Resumable pipeline worker · needs a decision
 Run the Release 1 pipeline inside a worker: take a lease on the article, persist after every step, run only missing (claim, sample) tasks on resume, and move a poison article to `failed` after capped retries.

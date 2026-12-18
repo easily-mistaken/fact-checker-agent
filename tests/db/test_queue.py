@@ -117,6 +117,25 @@ async def test_requeue_with_refund_restores_the_attempts_from_before_the_claim(s
     assert after.attempts == 0
 
 
+async def test_requeue_without_refund_keeps_the_claims_attempt(store: PostgresStore) -> None:
+    """covers: AC-12 (`refund_attempt=False` leaves `attempts` as the claim set it)."""
+    lease = await claim_article(store, BODY)
+    await store.requeue(lease.article.id, lease_token=lease.token)
+    after = await store.get_article(lease.article.id)
+    assert after is not None
+    assert after.attempts == 1
+
+
+async def test_requeue_with_no_delay_is_claimable_at_once(store: PostgresStore, raw: Engine) -> None:
+    """covers: AC-12 (`delay_s=0` puts `available_at` at the database `now()`)."""
+    lease = await claim_article(store, BODY)
+    await store.requeue(lease.article.id, lease_token=lease.token, delay_s=0)
+    assert seconds_left(raw, "available_at", lease.article.id) <= 0
+    again = await next_lease(store)
+    assert again is not None
+    assert again.article.id == lease.article.id
+
+
 async def test_requeue_keeps_the_last_error(store: PostgresStore) -> None:
     lease = await claim_article(store, BODY)
     await store.mark_failed(lease.article.id, lease_token=lease.token, error_type="LLMTimeout", error="slow")
@@ -173,6 +192,22 @@ async def test_requeue_failed_resets_attempts_and_keeps_everything(store: Postgr
     assert result is not None
     assert result.extraction == ext
     assert await next_lease(store) is not None, "claimable at once"
+
+
+async def test_requeue_failed_makes_a_delayed_article_claimable_at_once(store: PostgresStore, raw: Engine) -> None:
+    """covers: AC-6, AC-13. The sweep fails a capped requeue even while its delay runs; `requeue_failed` resets
+    `available_at`, so the revived article is not left hidden behind the old delay."""
+    lease = await claim_article(store, BODY, max_attempts=1)
+    await store.requeue(lease.article.id, lease_token=lease.token, delay_s=3600)
+    assert await next_lease(store, max_attempts=1) is None
+    failed = await store.get_article(lease.article.id)
+    assert failed is not None
+    assert (failed.status, failed.last_error_type) == ("failed", "AttemptsExhausted")
+    assert await store.requeue_failed(lease.article.id)
+    assert seconds_left(raw, "available_at", lease.article.id) <= 0
+    again = await next_lease(store, max_attempts=1)
+    assert again is not None
+    assert (again.article.id, again.article.attempts) == (lease.article.id, 1)
 
 
 async def test_requeue_failed_from_any_other_status_changes_nothing(store: PostgresStore) -> None:

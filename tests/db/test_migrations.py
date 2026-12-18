@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from factcheck.cli import app
 from factcheck.db.migrate import alembic_config, current_revision, upgrade
+from factcheck.models import RUNNING_STATUSES
 
 pytestmark = pytest.mark.db
 
@@ -72,7 +73,11 @@ def test_0002_adds_the_lease_columns_checks_and_indexes(migrated: str, raw: Engi
     assert indexes["ix_articles_lease_expires_at"]["column_names"] == ["lease_expires_at"]
 
 
-def test_0002_moves_rows_stranded_in_a_running_state_to_queued(migrated: str, raw: Engine, clean: None) -> None:
+@pytest.mark.parametrize("status", sorted(RUNNING_STATUSES))
+def test_0002_moves_rows_stranded_in_a_running_state_to_queued(
+    migrated: str, raw: Engine, clean: None, status: str
+) -> None:
+    """covers: AC-3 (the stranded row UPDATE runs for every running status, keeps attempts, moves updated_at)."""
     config = alembic_config(migrated)
     body = "Stranded by older code."
     try:
@@ -81,15 +86,23 @@ def test_0002_moves_rows_stranded_in_a_running_state_to_queued(migrated: str, ra
         with raw.begin() as conn:
             conn.execute(
                 text(
-                    "INSERT INTO articles (id, body, status, k, attempts)"
-                    " VALUES (encode(sha256(convert_to(:b, 'UTF8')), 'hex'), :b, 'verifying', 3, 1)"
+                    "INSERT INTO articles (id, body, status, k, attempts, created_at, updated_at)"
+                    " VALUES (encode(sha256(convert_to(:b, 'UTF8')), 'hex'), :b, :s, 3, 2,"
+                    " now() - interval '1 hour', now() - interval '1 hour')"
                 ),
-                {"b": body},
+                {"b": body, "s": status},
             )
     finally:
         upgrade(migrated)
     with raw.connect() as conn:
-        row = conn.execute(text("SELECT status, lease_token, available_at FROM articles")).one()
+        row = conn.execute(
+            text(
+                "SELECT status, attempts, lease_token, lease_owner, lease_expires_at, available_at,"
+                " now() - updated_at AS since_update FROM articles"
+            )
+        ).one()
     assert row.status == "queued"
-    assert row.lease_token is None
+    assert row.attempts == 2, "the migration keeps attempts"
+    assert (row.lease_token, row.lease_owner, row.lease_expires_at) == (None, None, None)
     assert row.available_at is not None
+    assert row.since_update.total_seconds() < 60, "updated_at moves to the migration time"
