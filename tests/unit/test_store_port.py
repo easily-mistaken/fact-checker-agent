@@ -26,6 +26,8 @@ PORT_METHODS = {
     "claim_next",
     "transition",
     "mark_failed",
+    "heartbeat",
+    "requeue",
     "requeue_failed",
     "save_extraction",
     "vote_tasks",

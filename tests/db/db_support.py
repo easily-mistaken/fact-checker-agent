@@ -3,6 +3,8 @@
 import uuid
 from collections.abc import Sequence
 
+from sqlalchemy import Engine, text
+
 from factcheck.config import Settings
 from factcheck.models import (
     Claim,
@@ -27,6 +29,27 @@ POOL_SIZE = 12
 def store_settings(url: str) -> Settings:
     # `_env_file` is a real pydantic-settings init argument that Pyright's model signature does not know.
     return Settings(_env_file=None, database_url=url, db_pool_size=POOL_SIZE)  # pyright: ignore[reportCallIssue]
+
+
+def expire_lease(raw: Engine, article_id: str) -> None:
+    """Make one leased row's lease expired, by raw SQL scoped to it; tests never sleep (spec 0008, AC-15)."""
+    with raw.begin() as conn:
+        changed = conn.execute(
+            text(
+                "UPDATE articles SET lease_expires_at = now() - interval '1 second'"
+                " WHERE id = :id AND lease_token IS NOT NULL"
+            ),
+            {"id": article_id},
+        ).rowcount
+    assert changed == 1, "no lease to expire"
+
+
+def make_available(raw: Engine, article_id: str) -> None:
+    """Move one row's `available_at` into the past, as if its requeue delay had run out."""
+    with raw.begin() as conn:
+        conn.execute(
+            text("UPDATE articles SET available_at = now() - interval '1 second' WHERE id = :id"), {"id": article_id}
+        )
 
 
 async def claim(

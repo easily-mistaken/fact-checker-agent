@@ -88,6 +88,19 @@ class Store(Protocol):
         """Fenced move of a leased article to `failed`, keeping the first 1000 characters of `error`."""
         ...
 
+    async def heartbeat(self, article_id: str, *, lease_token: str, lease_s: int) -> bool:
+        """Extend the lease to `lease_s` from now. `False` when the lease is lost; it never raises `LeaseLost`."""
+        ...
+
+    async def requeue(
+        self, article_id: str, *, lease_token: str, delay_s: float = 0.0, refund_attempt: bool = False
+    ) -> None:
+        """Fenced move of a leased article back to `queued`, claimable after `delay_s` seconds.
+
+        `refund_attempt` gives back the claim's attempt (a voluntary requeue). Keeps every stored row.
+        """
+        ...
+
     async def requeue_failed(self, article_id: str) -> bool:
         """The one unfenced way back from `failed`: `queued`, attempts 0, claimable now. Keeps every stored row.
 
