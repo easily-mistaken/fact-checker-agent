@@ -137,13 +137,13 @@ spec [0007](../specs/0007-data-model/index.md) · code in [src/factcheck/db/](..
 ### 9. Job queue & outbox · in-progress
 Store the article and enqueue it atomically, so a crash between the two never strands work. Settles the open queue decision (Postgres `SKIP LOCKED`, Redis, or SQS).
 **Done when:** a submitted article is always picked up exactly by one worker at a time, even after a crash right after insert; redelivery is safe.
-spec [0008](../specs/0008-job-queue-leases/index.md)
+spec [0008](../specs/0008-job-queue-leases/index.md) · code in [src/factcheck/db/store.py](../../src/factcheck/db/store.py), [src/factcheck/store.py](../../src/factcheck/store.py), and migration `0002_queue_lease`
 - [x] Design it (spec): `/architect job queue & outbox`
-- [ ] Build it: `/develop job queue & outbox`
+- [x] Build it: `/develop job queue & outbox`
   - [x] Config, models, and schema: `QueueConfig`, `Article` lease fields and `Lease`, the transition table change, migration `0002_queue_lease` (AC-1 to AC-3)
   - [x] Queue skateboard: `LeaseLost`, the new `Store` signatures, `claim_next` claim, fenced `transition` and `mark_failed`, existing tests moved to the claim helper (AC-4, AC-7, AC-10, AC-11, AC-16)
   - [x] Lease upkeep and recovery: `heartbeat`, `requeue` with delay and refund, `requeue_failed`, the capped sweep (AC-5, AC-6, AC-9, AC-12, AC-13)
-  - [ ] Guarantees: concurrency, crash and fence, crash loop, lease CHECK rejection tests, and `queue.*` logging (AC-8, AC-14 to AC-16)
+  - [x] Guarantees: concurrency, crash and fence, crash loop, lease CHECK rejection tests, and `queue.*` logging (AC-8, AC-14 to AC-16)
 - [ ] Verify it: `/check verify job queue & outbox`
 - [ ] Test it: `/test job queue & outbox`
 
