@@ -141,7 +141,7 @@ spec [0008](../specs/0008-job-queue-leases/index.md)
 - [x] Design it (spec): `/architect job queue & outbox`
 - [ ] Build it: `/develop job queue & outbox`
   - [x] Config, models, and schema: `QueueConfig`, `Article` lease fields and `Lease`, the transition table change, migration `0002_queue_lease` (AC-1 to AC-3)
-  - [ ] Queue skateboard: `LeaseLost`, the new `Store` signatures, `claim_next` claim, fenced `transition` and `mark_failed`, existing tests moved to the claim helper (AC-4, AC-7, AC-10, AC-11, AC-16)
+  - [x] Queue skateboard: `LeaseLost`, the new `Store` signatures, `claim_next` claim, fenced `transition` and `mark_failed`, existing tests moved to the claim helper (AC-4, AC-7, AC-10, AC-11, AC-16)
   - [ ] Lease upkeep and recovery: `heartbeat`, `requeue` with delay and refund, `requeue_failed`, the capped sweep (AC-5, AC-6, AC-9, AC-12, AC-13)
   - [ ] Guarantees: concurrency, crash and fence, crash loop, lease CHECK rejection tests, and `queue.*` logging (AC-8, AC-14 to AC-16)
 - [ ] Verify it: `/check verify job queue & outbox`

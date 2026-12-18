@@ -1,7 +1,9 @@
-"""Resume from any stored state (spec 0007, AC-19).
+"""Resume from any stored state (spec 0007, AC-19, as amended by spec 0008).
 
-Each builder leaves an article in one state. The test then asserts what a resuming worker reads:
-the vote tasks, the untallied claims, the stored result, and which guarded transitions succeed.
+Each builder leaves a claimed article in one state, driven by fenced transitions. The test then
+asserts what a resuming worker reads: the vote tasks, the untallied claims, the stored result, and
+which guarded transitions succeed with the lease token. Moving back to `queued` is `requeue` now,
+so it is no longer one of the transition targets.
 """
 
 from collections.abc import Awaitable, Callable
@@ -9,6 +11,7 @@ from dataclasses import dataclass
 
 import pytest
 from db_support import BODY, K, extraction, failed_vote, ok_vote, report_for, tallied
+from db_support import claim as claim_article
 from sqlalchemy import Engine, text
 
 from factcheck.db.store import PostgresStore
@@ -38,6 +41,12 @@ class Expect:
 type Builder = Callable[[PostgresStore], Awaitable[None]]
 
 EXT: dict[str, ExtractionResult] = {}
+TOKEN: dict[str, str] = {}
+"""The current lease token, set by `build` and replaced when a builder claims again."""
+
+
+async def move(store: PostgresStore, to: ArticleStatus) -> bool:
+    return await store.transition(AID, to, lease_token=TOKEN["current"])
 
 
 async def _extract(store: PostgresStore) -> ExtractionResult:
@@ -60,17 +69,17 @@ async def queued_nothing_stored(store: PostgresStore) -> None:
 
 
 async def extracting_no_extraction(store: PostgresStore) -> None:
-    await store.transition(AID, "extracting")
+    await move(store, "extracting")
 
 
 async def extracting_with_extraction(store: PostgresStore) -> None:
-    await store.transition(AID, "extracting")
+    await move(store, "extracting")
     await _extract(store)
 
 
 async def verifying_mixed_votes(store: PostgresStore) -> None:
     await extracting_with_extraction(store)
-    await store.transition(AID, "verifying")
+    await move(store, "verifying")
     c0, c1 = EXT["current"].claims
     await store.save_vote(ok_vote(c0.id, 0))
     await store.save_vote(failed_vote(c0.id, 1))
@@ -79,13 +88,13 @@ async def verifying_mixed_votes(store: PostgresStore) -> None:
 
 async def verifying_all_verified(store: PostgresStore) -> None:
     await extracting_with_extraction(store)
-    await store.transition(AID, "verifying")
+    await move(store, "verifying")
     await _verify_all(store, EXT["current"])
 
 
 async def verifying_votes_stored_no_tally(store: PostgresStore) -> None:
     await extracting_with_extraction(store)
-    await store.transition(AID, "verifying")
+    await move(store, "verifying")
     c0, _ = EXT["current"].claims
     for i in range(K):
         await store.save_vote(ok_vote(c0.id, i))
@@ -93,7 +102,7 @@ async def verifying_votes_stored_no_tally(store: PostgresStore) -> None:
 
 async def verifying_failed_claim_since_fixed(store: PostgresStore) -> None:
     await extracting_with_extraction(store)
-    await store.transition(AID, "verifying")
+    await move(store, "verifying")
     c0, _ = EXT["current"].claims
     votes = [failed_vote(c0.id, 0), failed_vote(c0.id, 1), ok_vote(c0.id, 2)]
     for v in votes:
@@ -105,7 +114,7 @@ async def verifying_failed_claim_since_fixed(store: PostgresStore) -> None:
 
 async def synthesising_no_report(store: PostgresStore) -> None:
     await verifying_all_verified(store)
-    await store.transition(AID, "synthesising")
+    await move(store, "synthesising")
 
 
 async def synthesising_with_report(store: PostgresStore) -> None:
@@ -115,8 +124,11 @@ async def synthesising_with_report(store: PostgresStore) -> None:
 
 async def failed_then_requeued(store: PostgresStore) -> None:
     await verifying_mixed_votes(store)
-    await store.mark_failed(AID, error_type="LLMTimeout", error="timed out")
-    await store.transition(AID, "queued")
+    await store.mark_failed(AID, lease_token=TOKEN["current"], error_type="LLMTimeout", error="timed out")
+    assert await store.requeue_failed(AID)
+    lease = await store.claim_next(worker_id="test-worker", lease_s=60, max_attempts=3)
+    assert lease is not None
+    TOKEN["current"] = lease.token
 
 
 ALL_TASKS = [(c, i) for c in (0, 1) for i in range(K)]
@@ -128,35 +140,35 @@ MATRIX: dict[str, tuple[Builder, Expect]] = {
     ),
     "extracting, no extraction": (
         extracting_no_extraction,
-        Expect("extracting", False, [], [], [], False, {"queued"}),
+        Expect("extracting", False, [], [], [], False, set()),
     ),
     "extracting, extraction stored but status not moved": (
         extracting_with_extraction,
-        Expect("extracting", True, ALL_TASKS, [], [], False, {"queued", "verifying"}),
+        Expect("extracting", True, ALL_TASKS, [], [], False, {"verifying"}),
     ),
     "verifying, some votes ok, some failed, some missing": (
         verifying_mixed_votes,
-        Expect("verifying", True, [(0, 1), (0, 2), (1, 0), (1, 1)], [], [], False, {"queued"}),
+        Expect("verifying", True, [(0, 1), (0, 2), (1, 0), (1, 1)], [], [], False, set()),
     ),
     "verifying, every claim verified": (
         verifying_all_verified,
-        Expect("verifying", True, [], [], [0, 1], False, {"queued", "synthesising"}),
+        Expect("verifying", True, [], [], [0, 1], False, {"synthesising"}),
     ),
     "verifying, every vote of a claim stored but no tally": (
         verifying_votes_stored_no_tally,
-        Expect("verifying", True, [(1, 0), (1, 1), (1, 2)], [0], [], False, {"queued"}),
+        Expect("verifying", True, [(1, 0), (1, 1), (1, 2)], [0], [], False, set()),
     ),
     "verifying, failed claim whose failed votes were replaced": (
         verifying_failed_claim_since_fixed,
-        Expect("verifying", True, [(1, 0), (1, 1), (1, 2)], [0], [0], False, {"queued"}),
+        Expect("verifying", True, [(1, 0), (1, 1), (1, 2)], [0], [0], False, set()),
     ),
     "synthesising, no report": (
         synthesising_no_report,
-        Expect("synthesising", True, [], [], [0, 1], False, {"queued"}),
+        Expect("synthesising", True, [], [], [0, 1], False, set()),
     ),
     "synthesising, with a report": (
         synthesising_with_report,
-        Expect("synthesising", True, [], [], [0, 1], True, {"queued", "done"}),
+        Expect("synthesising", True, [], [], [0, 1], True, {"done"}),
     ),
     "failed, then requeued": (
         failed_then_requeued,
@@ -164,12 +176,12 @@ MATRIX: dict[str, tuple[Builder, Expect]] = {
     ),
 }
 
-TARGETS: tuple[ArticleStatus, ...] = ("queued", "extracting", "verifying", "synthesising", "done")
+TARGETS: tuple[ArticleStatus, ...] = ("extracting", "verifying", "synthesising", "done")
 
 
 async def build(store: PostgresStore, builder: Builder) -> None:
     EXT.clear()
-    await store.create_article(BODY, k=K)
+    TOKEN["current"] = (await claim_article(store, BODY, k=K)).token
     await builder(store)
 
 
@@ -207,7 +219,7 @@ async def test_reads_after_resume(store: PostgresStore, raw: Engine, state: str)
 async def test_guarded_transitions_after_resume(store: PostgresStore, state: str, to: ArticleStatus) -> None:
     builder, expect = MATRIX[state]
     await build(store, builder)
-    assert await store.transition(AID, to) == (to in expect.allowed)
+    assert await move(store, to) == (to in expect.allowed)
 
 
 @pytest.mark.parametrize("extracted", [False, True])
@@ -215,9 +227,10 @@ async def test_guarded_transitions_after_resume(store: PostgresStore, state: str
 async def test_verifying_from_queued_exactly_when_an_extraction_exists(
     store: PostgresStore, extracted: bool, all_verified: bool
 ) -> None:
-    await store.create_article(BODY, k=K)
+    EXT.clear()
+    TOKEN["current"] = (await claim_article(store, BODY, k=K)).token
     if extracted:
         ext = await _extract(store)
         if all_verified:
             await _verify_all(store, ext)
-    assert await store.transition(AID, "verifying") == extracted
+    assert await move(store, "verifying") == extracted

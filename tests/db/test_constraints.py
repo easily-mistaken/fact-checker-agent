@@ -1,4 +1,4 @@
-"""The database rejects invalid rows on its own (spec 0007, AC-18).
+"""The database rejects invalid rows on its own (spec 0007, AC-18; the lease CHECKs from spec 0008, AC-14).
 
 Each case writes one violating row with raw SQL, bypassing the Store, and expects the IntegrityError
 to name the constraint. Postgres checks CHECK constraints in name order and reports the first that
@@ -10,6 +10,7 @@ import hashlib
 import uuid
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -152,6 +153,13 @@ def claim(**changes: Any) -> dict[str, Any]:
     return CLAIM_ROW | changes
 
 
+LEASE: dict[str, Any] = {
+    "lease_token": uuid.UUID("00000000-0000-4000-8000-0000000000aa"),
+    "lease_owner": "host-1-abc",
+    "lease_expires_at": datetime(2026, 12, 18, tzinfo=UTC),
+}
+
+
 def located(**changes: Any) -> dict[str, Any]:
     return claim(span_start=0, span_end=5, span_match="exact", span_score=100.0) | changes
 
@@ -168,6 +176,17 @@ CASES: list[Case] = [
     Case("ck_articles_k_odd", "articles", article(k=101)),
     Case("ck_articles_attempts", "articles", article(attempts=-1)),
     Case("ck_articles_failed_has_error", "articles", article(status="failed")),
+    # Lease cases: every other column is valid, so the named lease CHECK is the only one that fails.
+    Case("ck_articles_lease_running", "articles", article(status="verifying")),  # running with no lease
+    Case("ck_articles_lease_terminal", "articles", article(status="done", **LEASE)),
+    Case("ck_articles_lease_terminal", "articles", article(status="failed", last_error_type="X", **LEASE)),
+    Case("ck_articles_lease_all_or_none", "articles", article(lease_token=LEASE["lease_token"])),  # token, no owner
+    Case(
+        "ck_articles_lease_all_or_none",
+        "articles",
+        article(lease_token=LEASE["lease_token"], lease_owner="host-1-abc"),  # no expiry
+    ),
+    Case("ck_articles_lease_owner", "articles", article(**(LEASE | {"lease_owner": ""}))),
     Case("pk_articles", "articles", ARTICLE, seed_same=True),
     # extractions
     Case("ck_extractions_flags", "extractions", EXTRACTION | {"flags": ["no_claims", "bogus"]}),
@@ -247,6 +266,8 @@ def conn(raw: Engine, clean: None) -> Iterator[Connection]:
 def test_the_valid_base_rows_are_accepted(conn: Connection) -> None:
     for table in ("articles", "extractions", "claims", "votes"):
         insert(conn, table, BASE[table])
+    leased = BODY + " Leased."
+    insert(conn, "articles", article(id=article_id_for(leased), body=leased, status="verifying", **LEASE))
     insert(conn, "votes", FAILED_VOTE | {"sample_idx": 1})
     insert(conn, "claims", claim(**(VERIFIED | {"id": uuid.uuid4(), "idx": 1})))
     insert(conn, "claims", located(id=uuid.uuid4(), idx=2, status="failed"))

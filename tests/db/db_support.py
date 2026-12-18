@@ -8,6 +8,7 @@ from factcheck.models import (
     Claim,
     ClaimVerdict,
     ExtractionResult,
+    Lease,
     Report,
     Verdict,
     VerdictCounts,
@@ -16,13 +17,27 @@ from factcheck.models import (
 )
 from factcheck.pipeline.extract import article_id_for, canonical_article_text
 from factcheck.pipeline.voting import tally
+from factcheck.store import Store
 
 K = 3
+POOL_SIZE = 12
+"""At least 12 connections, so ten racing claimers never queue on the pool (spec 0008, AC-8)."""
 
 
 def store_settings(url: str) -> Settings:
     # `_env_file` is a real pydantic-settings init argument that Pyright's model signature does not know.
-    return Settings(_env_file=None, database_url=url)  # pyright: ignore[reportCallIssue]
+    return Settings(_env_file=None, database_url=url, db_pool_size=POOL_SIZE)  # pyright: ignore[reportCallIssue]
+
+
+async def claim(
+    store: Store, body: str, *, k: int = K, worker_id: str = "test-worker", lease_s: int = 60, max_attempts: int = 3
+) -> Lease:
+    """Create the article and claim it (spec 0008, AC-16). Fails the test if another article was claimed."""
+    article, _ = await store.create_article(body, k=k)
+    lease = await store.claim_next(worker_id=worker_id, lease_s=lease_s, max_attempts=max_attempts)
+    assert lease is not None, "nothing was claimable"
+    assert lease.article.id == article.id, "claimed a different article; is another one still queued?"
+    return lease
 
 
 BODY = canonical_article_text("Marie Curie was born in Warsaw in 1867.\nShe won the Nobel Prize in Physics in 1903.\n")
