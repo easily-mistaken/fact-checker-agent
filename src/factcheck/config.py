@@ -93,7 +93,7 @@ class EvalsConfig(BaseModel):
 
 
 class QueueConfig(BaseModel):
-    """Job queue leases (spec 0008). The worker (#10) reads `heartbeat_s` and `poll_interval_s`."""
+    """Job queue leases (spec 0008). The worker (spec 0009) reads `heartbeat_s` and `poll_interval_s`."""
 
     lease_s: PositiveInt = Field(default=60, le=86400)
     """How long a claim lasts without a heartbeat."""
@@ -110,6 +110,24 @@ class QueueConfig(BaseModel):
             raise ValueError(
                 "FACTCHECK_QUEUE__HEARTBEAT_S times 2 must be at most FACTCHECK_QUEUE__LEASE_S "
                 f"(at least two heartbeats per lease), got heartbeat_s={self.heartbeat_s}, lease_s={self.lease_s}"
+            )
+        return self
+
+
+class WorkerConfig(BaseModel):
+    """Retry backoff for the worker (spec 0009): the delay doubles per attempt, up to `retry_max_s`."""
+
+    retry_base_s: PositiveFloat = 15.0
+    """Delay before the first retry."""
+    retry_max_s: PositiveFloat = Field(default=300.0, le=86400)
+    """Longest delay between retries."""
+
+    @model_validator(mode="after")
+    def _base_within_max(self) -> Self:
+        if self.retry_base_s > self.retry_max_s:
+            raise ValueError(
+                "FACTCHECK_WORKER__RETRY_BASE_S must be at most FACTCHECK_WORKER__RETRY_MAX_S, "
+                f"got retry_base_s={self.retry_base_s}, retry_max_s={self.retry_max_s}"
             )
         return self
 
@@ -141,6 +159,7 @@ class Settings(BaseSettings):
     llm: LLMConfig = LLMConfig()
     evals: EvalsConfig = EvalsConfig()
     queue: QueueConfig = QueueConfig()
+    worker: WorkerConfig = WorkerConfig()
 
     allow_unlocked_prompts: bool = False
     log_format: Literal["auto", "pretty", "json"] = "auto"

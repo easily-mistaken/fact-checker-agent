@@ -3,20 +3,32 @@
 Every (claim, sample) pair is its own task, all started together; the client's semaphore is the only cap on
 calls in flight. Transient failures become failed votes, never exceptions, so one bad call cannot cancel the
 rest. `LLMRequestError` (bad key, unknown model) is not transient: it cancels the run and propagates.
+
+`run_vote_tasks` (spec 0009) runs only the (claim, sample) pairs a worker still owes and hands each vote to a
+callback the moment it lands, so a stored vote survives a crash later in the pass.
 """
 
 import asyncio
 import math
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Final, Literal
 
 import structlog
 
 from factcheck.config import Settings
 from factcheck.llm.client import LLMBadOutput, LLMClient, LLMError, LLMRequestError, Message
-from factcheck.models import Claim, LLMVerdict, Verdict, VerdictCounts, VerificationResult, VerifyAnswer, Vote
+from factcheck.models import (
+    Claim,
+    LLMVerdict,
+    Verdict,
+    VerdictCounts,
+    VerificationResult,
+    VerifyAnswer,
+    Vote,
+    VoteTask,
+)
 from factcheck.pipeline.voting import tally
 from factcheck.prompts.registry import render
 
@@ -203,3 +215,83 @@ async def verify_claims(
             tokens_out=tokens_out,
             latency_ms=latency_ms,
         )
+
+
+def _check_tasks(tasks: Sequence[VoteTask]) -> None:
+    """Caller bugs, caught before any spend: a repeated (claim, sample) pair, or tasks from several articles."""
+    keys = {(t.claim.id, t.sample_idx) for t in tasks}
+    if len(keys) != len(tasks):
+        raise ValueError("vote tasks must not repeat a (claim, sample_idx) pair")
+    if len({t.claim.article_id for t in tasks}) > 1:
+        raise ValueError("vote tasks must all belong to one article")
+
+
+def _task_failure(tasks: Sequence[asyncio.Task[Vote]], group: ExceptionGroup[Exception]) -> Exception:
+    """The one failure to raise: an `LLMRequestError` if any task hit one, else the earliest failed task's error."""
+    failures = [e for t in tasks if t.done() and not t.cancelled() and isinstance(e := t.exception(), Exception)]
+    for failure in failures:
+        if isinstance(failure, LLMRequestError):
+            return failure
+    if failures:
+        return failures[0]
+    return group  # unreachable in practice: a failed group always has a failed task
+
+
+async def run_vote_tasks(
+    tasks: Sequence[VoteTask],
+    *,
+    on_vote: Callable[[Vote], Awaitable[object]],
+    client: LLMClient,
+    settings: Settings,
+) -> list[Vote]:
+    """Run exactly these (claim, sample) votes, all at once, and `await on_vote(vote)` as each one lands.
+
+    Returns the votes in task order. Raises `ValueError` (bad input) or `PromptError` before any call. When any
+    task raises (an `LLMRequestError`, or whatever `on_vote` raises), the rest are cancelled and one exception
+    is raised: an `LLMRequestError` if any, else the earliest task's. Transient LLM failures are failed votes.
+    """
+    _check_tasks(tasks)
+    if not tasks:
+        return []
+    article_id = tasks[0].claim.article_id
+    prompt_id = settings.prompt_id("verify")
+    model = settings.verify.model
+
+    with structlog.contextvars.bound_contextvars(article_id=article_id, prompt_id=prompt_id, model=model):
+        prompts: dict[str, list[Message]] = {}
+        for task in tasks:
+            if task.claim.id not in prompts:
+                prompts[task.claim.id] = render(
+                    prompt_id, allow_unlocked=settings.allow_unlocked_prompts, claim_text=task.claim.text
+                )
+        log.info("verify.tasks_started", tasks=len(tasks), claims=len(prompts))
+
+        async def one(task: VoteTask) -> Vote:
+            messages = prompts[task.claim.id]
+            vote = await _vote(
+                task.claim, task.sample_idx, messages, client=client, settings=settings, prompt_id=prompt_id
+            )
+            await on_vote(vote)
+            return vote
+
+        running: list[asyncio.Task[Vote]] = []
+        try:
+            async with asyncio.TaskGroup() as group:
+                for task in tasks:
+                    running.append(group.create_task(one(task)))
+        # Not blind: every failure is turned into exactly one raised exception below.
+        except* Exception as failed:  # noqa: BLE001
+            error = _task_failure(running, failed)
+            log.error("verify.tasks_aborted", error_type=type(error).__name__)
+            raise error from None
+
+        votes = [t.result() for t in running]
+        ok = [v for v in votes if v.status == "ok"]
+        log.info(
+            "verify.tasks_completed",
+            ok=len(ok),
+            failed=len(votes) - len(ok),
+            tokens_in=sum(v.tokens_in for v in ok),
+            tokens_out=sum(v.tokens_out for v in ok),
+        )
+        return votes

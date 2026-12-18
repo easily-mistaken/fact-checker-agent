@@ -5,6 +5,9 @@ Exit codes: 0 success, 1 run or LLM failure, 2 bad input or config.
 
 import asyncio
 import json
+import os
+import re
+import signal
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -13,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
+import structlog
 import typer
 from pydantic import ValidationError
 from rich.console import Console
@@ -22,6 +26,7 @@ from rich.text import Text
 
 from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
 from factcheck.db.migrate import MigrationError, current_revision, upgrade
+from factcheck.db.store import PostgresStore
 from factcheck.evals.datasets import DATASET_NAMES, Dataset, DatasetInvalid, DatasetName, check_datasets, lock_new
 from factcheck.evals.harness import Plan, plan_for, run_eval, select_items, used_steps
 from factcheck.evals.scoring import CategoryScores, EvalStep, ExtractionScores, Ratio, VerificationScores, deltas
@@ -39,13 +44,26 @@ from factcheck.evals.store import (
     write_record,
 )
 from factcheck.llm import build_llm_client
-from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMResult
+from factcheck.llm.client import LLMClient, LLMError, LLMIncomplete, LLMRequestError, LLMResult
 from factcheck.logging import configure_logging
-from factcheck.models import Claim, ClaimVerdict, ExtractionResult, PingResult, Report, VerificationResult
-from factcheck.pipeline.extract import ArticleInputError, extract_claims
+from factcheck.models import (
+    Article,
+    ArticleResult,
+    Claim,
+    ClaimVerdict,
+    ExtractionResult,
+    PingResult,
+    Report,
+    VerdictCounts,
+    VerificationResult,
+)
+from factcheck.pipeline.extract import ArticleInputError, canonical_article_text, extract_claims, validate_article
 from factcheck.pipeline.synth import SummaryCheckError, synthesize_report
 from factcheck.pipeline.verify import verify_claims
 from factcheck.prompts.registry import PromptError, registry, render
+from factcheck.store import StoreError, StoreIntegrityError
+from factcheck.worker.loop import WorkerStop, run_worker
+from factcheck.worker.plan import make_worker_id
 
 app = typer.Typer(no_args_is_help=True, help="Fact check articles with LLM voting.")
 prompts_app = typer.Typer(no_args_is_help=True, help="Manage versioned prompt files.")
@@ -487,6 +505,217 @@ def run(
         raise typer.Exit(1)
 
 
+# The worker and its CLI companions (spec 0009)
+
+log = structlog.get_logger(__name__)
+WORKER_PROMPTS: tuple[StepName, ...] = ("extract", "verify", "synth")
+ARTICLE_ID = re.compile(r"[0-9a-f]{64}")
+
+
+def probe_prompts(settings: Settings, steps: Sequence[StepName]) -> None:
+    """Render each step's prompt once with `PROBE_VARIABLES`, so a missing or unlocked one fails before any work."""
+    for name in steps:
+        render(settings.prompt_id(name), allow_unlocked=settings.allow_unlocked_prompts, **PROBE_VARIABLES[name])
+
+
+def install_stop_handlers(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> None:
+    """SIGTERM and SIGINT set `stop`; a second signal while stopping exits at once.
+
+    `os._exit(1)` skips closing the store and the client on purpose: the lease expires and the sweep recovers it.
+    """
+
+    def on_signal(sig: signal.Signals) -> None:
+        if stop.is_set():
+            os._exit(1)
+        log.info("worker.stopping", signal=sig.name)
+        stop.set()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, on_signal, sig)
+
+
+@app.command()
+def worker(
+    once: bool = typer.Option(False, "--once", help="Stop when no article is claimable now, instead of polling."),
+) -> None:
+    """Work queued articles one at a time until stopped (SIGTERM or Ctrl+C). Makes paid LLM calls."""
+    settings = _settings()
+    try:
+        settings.require_database_url()
+        probe_prompts(settings, WORKER_PROMPTS)
+    except (ConfigError, PromptError) as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+
+    async def go() -> WorkerStop:
+        client = build_llm_client(settings)  # checks the key before the database is touched
+        try:
+            store = await PostgresStore.connect(settings)
+            try:
+                stop = asyncio.Event()
+                loop = asyncio.get_running_loop()
+                install_stop_handlers(loop, stop)
+                try:
+                    return await run_worker(
+                        store=store, client=client, settings=settings, stop=stop, once=once, worker_id=make_worker_id()
+                    )
+                finally:
+                    for sig in (signal.SIGTERM, signal.SIGINT):
+                        loop.remove_signal_handler(sig)
+            finally:
+                await store.aclose()
+        finally:
+            await client.aclose()
+
+    try:
+        asyncio.run(go())
+    except (ConfigError, PromptError) as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    except (LLMRequestError, StoreError) as exc:
+        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
+        raise typer.Exit(1) from exc
+    except Exception as exc:  # a bug in the loop itself: logged with its traceback, then exit 1
+        log.error("worker.crashed", error_type=type(exc).__name__, exc_info=exc)
+        raise typer.Exit(1) from exc
+
+
+def article_json(article: Article, *, created: bool) -> dict[str, object]:
+    return {
+        "article_id": article.id,
+        "created": created,
+        "status": article.status,
+        "attempts": article.attempts,
+        "k": article.k,
+    }
+
+
+@app.command()
+def submit(
+    source: str = typer.Argument(..., metavar="PATH|-", help="Article file, or - to read stdin."),
+    json_out: bool = typer.Option(False, "--json", help="Print only the article JSON on stdout."),
+    retry_failed: bool = typer.Option(False, "--retry-failed", help="Queue the article again if it has failed."),
+) -> None:
+    """Queue an article for the worker and print its ID. Resubmitting the same text returns the stored article."""
+    settings = _settings()
+    body = canonical_article_text(read_article_or_exit(source))
+    try:
+        validate_article(body, max_chars=settings.extract.max_article_chars)
+    except ArticleInputError as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    database_url_or_exit()
+
+    async def go() -> tuple[Article, bool, bool]:
+        store = await PostgresStore.connect(settings)
+        try:
+            article, created = await store.create_article(body, k=settings.votes_k)
+            requeued = False
+            if retry_failed and article.status == "failed":
+                requeued = await store.requeue_failed(article.id)
+                article = await store.get_article(article.id) or article
+            return article, created, requeued
+        finally:
+            await store.aclose()
+
+    try:
+        article, created, requeued = asyncio.run(go())
+    except ConfigError as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    except StoreIntegrityError as exc:  # the database refused the text itself (e.g. a NUL character)
+        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
+        raise typer.Exit(2) from exc
+    except StoreError as exc:
+        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
+        raise typer.Exit(1) from exc
+
+    if json_out:
+        typer.echo(json.dumps(article_json(article, created=created), indent=2))
+    else:
+        out.print(Text(article.id))
+        out.print(
+            Text(
+                f"created {str(created).lower()} · status {article.status}"
+                f" · attempts {article.attempts} · k {article.k}"
+            )
+        )
+    if article.k != settings.votes_k:
+        err.print(
+            Text(
+                f"note: this article was stored with k={article.k} and keeps it"
+                f" (FACTCHECK_VOTES_K is {settings.votes_k})."
+            )
+        )
+    if requeued:
+        err.print(Text("Queued again after failing."))
+    elif article.status == "failed":
+        err.print(
+            Text(f"This article failed ({article.last_error_type}). Run again with --retry-failed to queue it."),
+            style="yellow",
+        )
+
+
+def status_lines(result: ArticleResult) -> list[str]:
+    a = result.article
+    lines = [
+        f"status {a.status} · attempts {a.attempts} · available at {a.available_at.isoformat()}",
+        f"lease owner {a.lease_owner or 'none'}",
+    ]
+    if a.last_error_type is not None:
+        lines.append(f"last error {a.last_error_type}: {a.last_error or ''}")
+    if result.extraction is None:
+        lines.append("claims: not extracted yet")
+    else:
+        claims = len(result.extraction.claims)
+        t = VerdictCounts.of_claims(result.verdicts)
+        lines.append(
+            f"claims {claims} · supported {t.supported} · refuted {t.refuted} · unverifiable {t.unverifiable}"
+            f" · failed {t.failed} · pending {claims - len(result.verdicts)}"
+        )
+    return lines
+
+
+@app.command()
+def status(
+    article_id: str = typer.Argument(..., help="The 64 character article ID that `submit` printed."),
+    json_out: bool = typer.Option(False, "--json", help="Print the whole stored result as JSON."),
+) -> None:
+    """Show a stored article's status, attempts, last error, claim counts, and summary."""
+    if not ARTICLE_ID.fullmatch(article_id):
+        err.print(Text(f"Not an article ID (64 lowercase hex characters): {article_id}"), style="red")
+        raise typer.Exit(2)
+    settings = _settings()
+    database_url_or_exit()
+
+    async def go() -> ArticleResult | None:
+        store = await PostgresStore.connect(settings)
+        try:
+            return await store.get_result(article_id)
+        finally:
+            await store.aclose()
+
+    try:
+        result = asyncio.run(go())
+    except ConfigError as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    except StoreError as exc:
+        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
+        raise typer.Exit(1) from exc
+    if result is None:
+        err.print(Text(f"No article with id {article_id}"), style="red")
+        raise typer.Exit(2)
+
+    if json_out:
+        typer.echo(json.dumps(result.model_dump(mode="json"), indent=2, ensure_ascii=False))
+        return
+    for line in status_lines(result):
+        out.print(Text(line))
+    if result.report is not None:
+        out.print(summary_panel(result.report))
+
+
 @prompts_app.command("lock")
 def prompts_lock() -> None:
     """Add lock entries for prompt files that have none. Existing entries are never rewritten."""
@@ -638,6 +867,8 @@ PROBE_VARIABLES: dict[StepName, dict[str, Any]] = {
         "extracted": [{"idx": 0, "text": "x"}],
     },
     "verify": {"claim_text": "x"},
+    # One problem, so the retry branch renders too.
+    "synth": {"article_text": "x", "verdicts_json": "[]", "problems": ["x"]},
 }
 """Variables that render each prompt once before any spend, so a missing or stale prompt costs nothing.
 
