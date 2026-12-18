@@ -66,3 +66,28 @@ def test_db_modules_do_not_load_the_cli_llm_or_eval_libraries() -> None:
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == ""
+
+
+def test_worker_modules_load_no_edge_library() -> None:
+    """`worker/` depends only on ports, the pipeline, models, and config (spec 0009, AC-15).
+
+    typer and rich are blocked outright; the other edges must simply not be loaded.
+    """
+    code = (
+        "import sys, pkgutil, importlib\n"
+        "sys.modules['typer'] = None\n"
+        "sys.modules['rich'] = None\n"
+        "import factcheck.worker\n"
+        "names = [m.name for m in pkgutil.iter_modules(factcheck.worker.__path__)]\n"
+        "for name in names:\n"
+        "    importlib.import_module(f'factcheck.worker.{name}')\n"
+        "edges = ('openai', 'fastapi', 'sqlalchemy', 'psycopg', 'alembic', 'factcheck.db', 'factcheck.evals')\n"
+        "loaded = [m for m in sys.modules if m.split('.')[0] in ('typer', 'rich') and sys.modules[m] is not None]\n"
+        "loaded += [m for m in edges if m in sys.modules]\n"
+        "print(','.join(sorted(names)) + '|' + ','.join(sorted(loaded)))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    modules, loaded = out.stdout.strip().split("|")
+    assert modules == "article,loop,plan"
+    assert loaded == ""
