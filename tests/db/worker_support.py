@@ -153,10 +153,18 @@ class HookedStore(PostgresStore):
             )
         )  # fmt: skip
 
+    refused_moves: frozenset[ArticleStatus] = frozenset()
+    """`transition` to one of these answers `False` without touching the database, as a failed guard would."""
+    hidden_result: bool = False
+    """When set, `get_result` answers `None`, as if the article had vanished."""
+
     async def transition(self, article_id: str, to: ArticleStatus, *, lease_token: str) -> bool:
-        return await self._around(
-            "transition", lambda: super(HookedStore, self).transition(article_id, to, lease_token=lease_token), to
-        )
+        async def call() -> bool:
+            if to in self.refused_moves:
+                return False
+            return await super(HookedStore, self).transition(article_id, to, lease_token=lease_token)
+
+        return await self._around("transition", call, to)
 
     async def mark_failed(self, article_id: str, *, lease_token: str, error_type: str, error: str) -> None:
         await self._around(
@@ -203,7 +211,12 @@ class HookedStore(PostgresStore):
         return await self._around("save_report", lambda: super(HookedStore, self).save_report(report))
 
     async def get_result(self, article_id: str) -> ArticleResult | None:
-        return await self._around("get_result", lambda: super(HookedStore, self).get_result(article_id))
+        async def call() -> ArticleResult | None:
+            if self.hidden_result:
+                return None
+            return await super(HookedStore, self).get_result(article_id)
+
+        return await self._around("get_result", call)
 
 
 async def work(

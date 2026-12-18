@@ -26,13 +26,14 @@ from worker_support import (
     worker_settings,
 )
 
-from factcheck.config import ExtractStep, QueueConfig, Settings
+from factcheck.config import ExtractStep, QueueConfig, Settings, SynthStep
 from factcheck.db.store import PostgresStore
 from factcheck.llm.client import LLMRequestError, LLMTimeout
 from factcheck.llm.fake import FakeCall, FakeLLMClient
 from factcheck.models import ArticleStatus, ExtractionResult
 from factcheck.pipeline.extract import article_id_for
-from factcheck.store import LeaseLost, StoreUnavailable
+from factcheck.prompts.registry import PromptError
+from factcheck.store import ArticleNotFound, LeaseLost, StoreError, StoreUnavailable
 from factcheck.worker.loop import run_worker
 
 pytestmark = pytest.mark.db
@@ -663,3 +664,200 @@ async def test_stop_while_idle_returns_stopped(hooked: HookedStore, settings: Se
     result = await run_worker(store=hooked, client=fake_llm(), settings=settings, stop=stop, once=False, worker_id="w")
     assert result == "stopped"
     assert hooked.calls_to("claim_next") == []
+
+
+# Gaps filled by /test: rarer branches of AC-6, AC-7, AC-8, AC-10, AC-11
+
+
+async def test_a_refused_move_to_a_status_already_reached_goes_on(hooked: HookedStore, settings: Settings) -> None:
+    """covers: AC-6 (a `False` transition re-reads; the status already equals the target, so the run goes on)."""
+    lease = await claim(hooked, ARTICLE)
+
+    async def move_first(to: ArticleStatus) -> None:
+        if to == "verifying":  # someone (a repeat) already made this move, so the real call answers False
+            assert await PostgresStore.transition(hooked, AID, "verifying", lease_token=lease.token)
+
+    hooked.hook_before("transition", move_first)
+    with capture_logs() as logs:
+        assert await work(hooked, fake_llm(), settings, lease) == "done"
+    refused = [e for e in logs if e["event"] == "store.transition" and not e["changed"]]
+    assert [e["to"] for e in refused] == ["verifying"]
+
+
+async def test_a_refused_move_is_a_step_refused_retry_with_a_traceback(hooked: HookedStore, settings: Settings) -> None:
+    """covers: AC-6, AC-8 (`StepRefused` means a bug: retried with backoff, logged with its traceback)."""
+    lease = await claim(hooked, ARTICLE)
+    hooked.refused_moves = frozenset({"synthesising"})
+    fake = fake_llm()
+    with capture_logs() as logs:
+        assert await work(hooked, fake, settings, lease) == "requeued"
+    (retry,) = events(logs, "worker.retry_scheduled")
+    assert retry["error_type"] == "StepRefused"
+    assert isinstance(retry["exc_info"], Exception)
+    assert calls(fake)["synth@v1"] == 0
+
+
+async def test_a_vanished_result_is_an_article_not_found_retry(hooked: HookedStore, settings: Settings) -> None:
+    """covers: AC-5, AC-6 (`get_result` returning None raises `ArticleNotFound`, which is a retry, not an abandon)."""
+    lease = await claim(hooked, ARTICLE)
+    hooked.hidden_result = True
+    fake = fake_llm()
+    with capture_logs() as logs:
+        assert await work(hooked, fake, settings, lease) == "requeued"
+    (retry,) = events(logs, "worker.retry_scheduled")
+    assert retry["error_type"] == "ArticleNotFound"
+    assert "exc_info" not in retry
+    assert fake.calls == []
+
+
+async def test_a_rejected_summary_retries_and_resumes_with_only_synth(
+    hooked: HookedStore, settings: Settings, raw: Engine
+) -> None:
+    """covers: AC-8, AC-9 (`SummaryCheckError` is a retry; the next run keeps every vote and pays only for synth)."""
+    lease = await claim(hooked, ARTICLE)
+    rejected = fake_llm(synth=synthesised("Exactly 7 claims were wrong."))
+    with capture_logs() as logs:
+        assert await work(hooked, rejected, settings, lease) == "requeued"
+    (retry,) = events(logs, "worker.retry_scheduled")
+    assert retry["error_type"] == "SummaryCheckError"
+    assert "exc_info" not in retry
+    assert calls(rejected)["synth@v1"] == 2
+
+    make_available(raw, AID)
+    lease = await hooked.claim_next(worker_id="w", lease_s=60, max_attempts=3)
+    assert lease is not None
+    fake = fake_llm()
+    with capture_logs() as logs:
+        assert await work(hooked, fake, settings, lease) == "done"
+    assert calls(fake) == {"synth@v1": 1}
+    assert transitions(logs) == ["synthesising", "done"]
+
+
+async def test_a_heartbeat_that_finds_no_article_means_the_lease_is_gone(
+    hooked: HookedStore, settings: Settings
+) -> None:
+    """covers: AC-7 (`ArticleNotFound` from a heartbeat is a lost lease, not a heartbeat error to retry)."""
+    lease = await claim(hooked, ARTICLE)
+
+    async def gone(*_: Any) -> None:
+        raise ArticleNotFound(AID)
+
+    hooked.hook_before("heartbeat", gone)
+    with capture_logs() as logs:
+        assert await work(hooked, fake_llm(delay_s=slow_verify), settings, lease) == "lost"
+    assert events(logs, "worker.heartbeat_error") == []
+    assert events(logs, "worker.lease_lost")[0]["source"] == "heartbeat"
+
+
+async def test_no_task_outlives_process_article(hooked: HookedStore, settings: Settings) -> None:
+    """covers: AC-7 (the work and heartbeat tasks are gone when `process_article` returns, on every path)."""
+    lease = await claim(hooked, ARTICLE)
+    hooked.forced_heartbeat = False
+    before = asyncio.all_tasks()
+    assert await work(hooked, fake_llm(delay_s=slow_verify), settings, lease) == "lost"
+    await asyncio.sleep(0)
+    leftover = [t for t in asyncio.all_tasks() - before if not t.done()]
+    assert leftover == []
+
+
+@pytest.mark.parametrize(
+    ("error", "outcome"),
+    [(LeaseLost(AID), "lost"), (StoreError("could not be requeued"), "abandoned")],
+    ids=["lease lost", "store error"],
+)
+async def test_a_failing_retry_requeue_is_lost_or_abandoned(
+    hooked: HookedStore, settings: Settings, error: Exception, outcome: str
+) -> None:
+    """covers: AC-8 (`LeaseLost` from the final write is `lost`; any other store error is `abandoned`)."""
+    lease = await claim(hooked, ARTICLE)
+
+    async def fail(*_: Any) -> None:
+        raise error
+
+    hooked.hook_before("requeue", fail)
+    with capture_logs() as logs:
+        assert await work(hooked, fake_llm(extract=LLMTimeout("slow")), settings, lease) == outcome
+    assert events(logs, "worker.retry_scheduled") == []
+    if outcome == "lost":
+        assert events(logs, "worker.lease_lost")[0]["source"] == "status_write"
+    else:
+        assert events(logs, "worker.abandoned")[0]["error_type"] == "StoreError"
+
+
+async def test_once_raises_the_store_error_behind_an_abandoned_final_write(
+    hooked: HookedStore, settings: Settings
+) -> None:
+    """covers: AC-10 (with `once`, an abandoned article raises the store error that caused it)."""
+    await hooked.create_article(ARTICLE, k=K)
+
+    async def fail(*_: Any) -> None:
+        raise StoreError("could not be requeued")
+
+    hooked.hook_before("requeue", fail)
+    with pytest.raises(StoreError, match="could not be requeued"):
+        await once(hooked, fake_llm(extract=LLMTimeout("slow")), settings)
+
+
+async def test_a_missing_prompt_mid_run_stops_the_worker_with_a_refund(hooked: HookedStore, migrated: str) -> None:
+    """covers: AC-5, AC-8 (`PromptError` is a `stop_worker`: refunded requeue, then raised, no traceback)."""
+    settings = worker_settings(migrated, synth=SynthStep(prompt="v99"))
+    await hooked.create_article(ARTICLE, k=K)
+    with capture_logs() as logs, pytest.raises(PromptError):
+        await once(hooked, fake_llm(), settings)
+    (config_error,) = events(logs, "worker.config_error")
+    assert config_error["error_type"] == "UnknownPrompt"  # a PromptError subclass
+    assert "exc_info" not in config_error
+    article = await hooked.get_article(AID)
+    assert article is not None
+    assert (article.status, article.attempts) == ("queued", 0)
+
+
+async def test_long_errors_are_cut_in_logs_but_kept_longer_in_the_store(hooked: HookedStore, migrated: str) -> None:
+    """covers: AC-8 (log `error` is cut to 200 characters; `mark_failed` keeps the first 1000)."""
+    settings = worker_settings(migrated, queue=QueueConfig(poll_interval_s=0.01, max_attempts=1))
+    lease = await claim(hooked, ARTICLE, max_attempts=1)
+    message = "e" * 1500
+    with capture_logs() as logs:
+        assert await work(hooked, fake_llm(extract=LLMTimeout(message)), settings, lease) == "failed"
+    (failed,) = events(logs, "worker.article_failed")
+    assert failed["error"] == "e" * 200
+    article = await hooked.get_article(AID)
+    assert article is not None
+    assert article.last_error == "e" * 1000
+
+
+@pytest.mark.parametrize("once_mode", [True, False], ids=["once", "long running"])
+async def test_a_value_error_from_claim_next_propagates(
+    hooked: HookedStore, settings: Settings, once_mode: bool
+) -> None:
+    """covers: AC-10 (bad claim arguments are a bug: never swallowed, even by the long running loop)."""
+
+    async def bug(*_: Any) -> None:
+        raise ValueError("lease_s must be positive")
+
+    hooked.hook_before("claim_next", bug)
+    with pytest.raises(ValueError, match="lease_s"):
+        await run_worker(
+            store=hooked, client=fake_llm(), settings=settings, stop=asyncio.Event(), once=once_mode, worker_id="w"
+        )
+
+
+async def test_a_failing_stop_requeue_is_logged_and_ignored(hooked: HookedStore, settings: Settings) -> None:
+    """covers: AC-11 (a `LeaseLost` from the requeue on stop is logged; the sweep recovers the article)."""
+    await hooked.create_article(ARTICLE, k=K)
+    stop = asyncio.Event()
+
+    async def stop_now(*_: Any) -> None:
+        stop.set()
+
+    async def lost(*_: Any) -> None:
+        raise LeaseLost(AID)
+
+    hooked.hook_after("claim_next", stop_now)
+    hooked.hook_before("requeue", lost)
+    with capture_logs() as logs:
+        result = await run_worker(
+            store=hooked, client=fake_llm(), settings=settings, stop=stop, once=False, worker_id="w"
+        )
+    assert result == "stopped"
+    assert events(logs, "worker.stop_requeue_failed")[0]["error_type"] == "LeaseLost"
