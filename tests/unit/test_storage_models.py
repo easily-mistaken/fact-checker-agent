@@ -1,4 +1,4 @@
-"""Storage domain types: statuses, transitions, Article, ArticleResult, canonical text (spec 0007, AC-6, AC-7)."""
+"""Storage domain types: statuses, transitions, Article, Lease, ArticleResult, canonical text (specs 0007, 0008)."""
 
 from datetime import UTC, datetime
 from itertools import product
@@ -15,6 +15,7 @@ from factcheck.models import (
     Claim,
     ClaimVerdict,
     ExtractionResult,
+    Lease,
     VerdictCounts,
     can_transition,
 )
@@ -24,18 +25,19 @@ STATUSES: tuple[ArticleStatus, ...] = get_args(ArticleStatus.__value__)
 NOW = datetime(2026, 12, 16, tzinfo=UTC)
 AID = "c" * 64
 
-# Every legal move, from the State transitions table in spec 0007.
+# Every legal move, from spec 0007's table as amended by spec 0008: `failed -> queued` is
+# `requeue_failed` only, and a claimed `queued` article may fail.
 LEGAL: set[tuple[ArticleStatus, ArticleStatus]] = {
     ("extracting", "queued"),
     ("verifying", "queued"),
     ("synthesising", "queued"),
-    ("failed", "queued"),
     ("queued", "extracting"),
     ("queued", "verifying"),
     ("extracting", "verifying"),
     ("queued", "synthesising"),
     ("verifying", "synthesising"),
     ("synthesising", "done"),
+    ("queued", "failed"),
     ("extracting", "failed"),
     ("verifying", "failed"),
     ("synthesising", "failed"),
@@ -63,9 +65,12 @@ ARTICLE: dict[str, Any] = {
     "status": "queued",
     "k": 3,
     "attempts": 0,
+    "available_at": NOW,
     "created_at": NOW,
     "updated_at": NOW,
 }
+LEASED: dict[str, Any] = {"lease_owner": "host-1-abc", "lease_expires_at": NOW}
+TOKEN = "0b9f6c2e-4a1d-4e8b-9c3f-2d7a5e6f1b40"
 
 
 def test_article_accepts_a_valid_row() -> None:
@@ -93,6 +98,53 @@ def test_article_rejects_bad_fields(field: dict[str, Any]) -> None:
 
 def test_failed_article_with_an_error_type_is_accepted() -> None:
     Article.model_validate({**ARTICLE, "status": "failed", "last_error_type": "LLMTimeout", "last_error": "timed out"})
+
+
+def test_available_at_is_required() -> None:
+    row = {k: v for k, v in ARTICLE.items() if k != "available_at"}
+    with pytest.raises(ValidationError, match="available_at"):
+        Article.model_validate(row)
+
+
+@pytest.mark.parametrize("status", ["queued", "extracting", "verifying", "synthesising"])
+def test_leased_article_is_accepted_when_queued_or_running(status: ArticleStatus) -> None:
+    a = Article.model_validate({**ARTICLE, **LEASED, "status": status})
+    assert a.lease_owner == "host-1-abc"
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"status": "verifying"}, "needs a lease"),
+        ({"status": "extracting"}, "needs a lease"),
+        ({"status": "done", **LEASED}, "holds no lease"),
+        ({"status": "failed", "last_error_type": "X", **LEASED}, "holds no lease"),
+        ({"lease_owner": "host"}, "both set or both None"),
+        ({"lease_expires_at": NOW}, "both set or both None"),
+        ({**LEASED, "lease_owner": ""}, "at least 1 character"),
+        ({**LEASED, "lease_owner": "x" * 201}, "at most 200 characters"),
+    ],
+)
+def test_article_lease_must_match_status(fields: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        Article.model_validate({**ARTICLE, **fields})
+
+
+def test_lease_accepts_a_canonical_token_and_hides_it_from_repr() -> None:
+    lease = Lease(article=Article.model_validate({**ARTICLE, **LEASED}), token=TOKEN)
+    assert lease.token == TOKEN
+    assert TOKEN not in repr(lease)
+
+
+@pytest.mark.parametrize("token", [TOKEN.upper(), TOKEN.replace("-", ""), "{" + TOKEN + "}", "not-a-uuid", ""])
+def test_lease_rejects_a_non_canonical_token(token: str) -> None:
+    with pytest.raises(ValidationError, match="canonical"):
+        Lease(article=Article.model_validate({**ARTICLE, **LEASED}), token=token)
+
+
+def test_lease_needs_a_leased_article() -> None:
+    with pytest.raises(ValidationError, match="lease_owner"):
+        Lease(article=Article(**ARTICLE), token=TOKEN)
 
 
 @pytest.mark.parametrize("field", ["tokens_in", "tokens_out", "latency_ms"])

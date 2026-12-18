@@ -1,7 +1,7 @@
 # 0008. Postgres job queue with timed leases and fenced status writes
 
 **Date**: 2026-12-18
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

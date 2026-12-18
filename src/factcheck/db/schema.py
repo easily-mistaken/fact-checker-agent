@@ -1,4 +1,6 @@
-"""The five tables, as SQLAlchemy Core (spec 0007, Data model sketch). No ORM classes, no native ENUMs.
+"""The five tables, as SQLAlchemy Core (spec 0007, Data model sketch; queue lease columns from spec 0008).
+
+No ORM classes, no native ENUMs.
 
 Every CHECK is declared with its short name; the naming convention adds `ck_<table>_`. Every
 relation between nullable columns uses explicit `IS NULL` tests, because a CHECK that evaluates
@@ -11,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Double,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     PrimaryKeyConstraint,
@@ -63,6 +66,10 @@ articles = Table(
     Column("last_error", Text, nullable=True),
     _timestamp("created_at"),
     _timestamp("updated_at"),
+    Column("lease_token", Uuid(as_uuid=True), nullable=True),
+    Column("lease_owner", Text, nullable=True),
+    Column("lease_expires_at", DateTime(timezone=True), nullable=True),
+    _timestamp("available_at"),
     PrimaryKeyConstraint("id"),
     CheckConstraint("id ~ '^[0-9a-f]{64}$'", name="id_hex"),
     CheckConstraint("id = encode(sha256(convert_to(body, 'UTF8')), 'hex')", name="id_hash"),
@@ -74,6 +81,27 @@ articles = Table(
     CheckConstraint("k BETWEEN 1 AND 99 AND k % 2 = 1", name="k_odd"),
     CheckConstraint("attempts >= 0", name="attempts"),
     CheckConstraint("status <> 'failed' OR last_error_type IS NOT NULL", name="failed_has_error"),
+    CheckConstraint(
+        "(lease_token IS NULL AND lease_owner IS NULL AND lease_expires_at IS NULL)"
+        " OR (lease_token IS NOT NULL AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL)",
+        name="lease_all_or_none",
+    ),
+    CheckConstraint(
+        "status NOT IN ('extracting','verifying','synthesising') OR lease_token IS NOT NULL", name="lease_running"
+    ),
+    CheckConstraint("status NOT IN ('done','failed') OR lease_token IS NULL", name="lease_terminal"),
+    CheckConstraint("lease_owner IS NULL OR length(lease_owner) BETWEEN 1 AND 200", name="lease_owner"),
+    Index(
+        "ix_articles_claimable",
+        "available_at",
+        "created_at",
+        postgresql_where=text("status = 'queued' AND lease_token IS NULL"),
+    ),
+    Index(
+        "ix_articles_lease_expires_at",
+        "lease_expires_at",
+        postgresql_where=text("lease_expires_at IS NOT NULL"),
+    ),
 )
 
 extractions = Table(

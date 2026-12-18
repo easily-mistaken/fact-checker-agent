@@ -6,7 +6,7 @@ optional here and checked lazily by `build_llm_client`, so offline commands run 
 
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, Field, PositiveFloat, PositiveInt, SecretStr, model_validator
 from pydantic.types import NonNegativeInt
@@ -92,6 +92,28 @@ class EvalsConfig(BaseModel):
     """Where `evals run --save-baseline` writes committed baseline scores, one folder per dataset ref."""
 
 
+class QueueConfig(BaseModel):
+    """Job queue leases (spec 0008). The worker (#10) reads `heartbeat_s` and `poll_interval_s`."""
+
+    lease_s: PositiveInt = Field(default=60, le=86400)
+    """How long a claim lasts without a heartbeat."""
+    heartbeat_s: PositiveInt = 20
+    """How often the worker renews its lease."""
+    poll_interval_s: PositiveFloat = 2.0
+    """How long an idle worker sleeps after `claim_next` finds nothing."""
+    max_attempts: PositiveInt = Field(default=3, le=100)
+    """Claims per article before the sweep marks it failed."""
+
+    @model_validator(mode="after")
+    def _two_heartbeats_per_lease(self) -> Self:
+        if self.heartbeat_s * 2 > self.lease_s:
+            raise ValueError(
+                "FACTCHECK_QUEUE__HEARTBEAT_S times 2 must be at most FACTCHECK_QUEUE__LEASE_S "
+                f"(at least two heartbeats per lease), got heartbeat_s={self.heartbeat_s}, lease_s={self.lease_s}"
+            )
+        return self
+
+
 def _is_odd(value: int) -> int:
     if value % 2 == 0:
         raise ValueError(f"votes_k must be odd so a vote cannot tie, got {value}")
@@ -118,6 +140,7 @@ class Settings(BaseSettings):
     votes_k: Annotated[PositiveInt, AfterValidator(_is_odd)] = 3
     llm: LLMConfig = LLMConfig()
     evals: EvalsConfig = EvalsConfig()
+    queue: QueueConfig = QueueConfig()
 
     allow_unlocked_prompts: bool = False
     log_format: Literal["auto", "pretty", "json"] = "auto"

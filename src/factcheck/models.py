@@ -1,11 +1,21 @@
 """Domain models, pure Pydantic. The one home for domain types (Claim, Vote, Verdict, ...)."""
 
+import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from itertools import pairwise
 from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    field_validator,
+    model_validator,
+)
 
 type SpanMethod = Literal["exact", "normalized", "fuzzy", "none"]
 type ExtractionFlag = Literal["no_claims", "many_claims"]
@@ -316,18 +326,24 @@ class Report(BaseModel):
 # Storage (spec 0007). The Store port and Postgres adapter map these to and from the tables.
 
 ALLOWED_FROM: Mapping[ArticleStatus, frozenset[ArticleStatus]] = {
-    "queued": frozenset({"extracting", "verifying", "synthesising", "failed"}),
+    "queued": frozenset({"extracting", "verifying", "synthesising"}),
     "extracting": frozenset({"queued"}),
     "verifying": frozenset({"queued", "extracting"}),
     "synthesising": frozenset({"queued", "verifying"}),
     "done": frozenset({"synthesising"}),
-    "failed": frozenset({"extracting", "verifying", "synthesising"}),
+    "failed": frozenset({"queued", "extracting", "verifying", "synthesising"}),
 }
 """For each target status, the statuses an article may move to it from. `done` is terminal.
+
+`failed -> queued` is not here: only `Store.requeue_failed` takes that path (spec 0008).
 
 The stored state guards (an extraction exists, every claim verified, a report exists) live in the
 Store's `transition` SQL, because they read rows.
 """
+
+
+RUNNING_STATUSES: frozenset[ArticleStatus] = frozenset({"extracting", "verifying", "synthesising"})
+"""Statuses a worker is driving; an article in one always holds a lease (spec 0008)."""
 
 
 def can_transition(src: ArticleStatus, dst: ArticleStatus) -> bool:
@@ -351,9 +367,14 @@ class Article(BaseModel):
     k: Annotated[PositiveInt, AfterValidator(_odd_k)]
     """Votes per claim, fixed when the article is created."""
     attempts: NonNegativeInt
-    """Runs started: incremented each time the article leaves `queued`."""
+    """Claims so far: incremented on each claim, minus refunded voluntary requeues (spec 0008)."""
     last_error_type: str | None = None
     last_error: str | None = None
+    lease_owner: str | None = Field(default=None, min_length=1, max_length=200)
+    """The worker holding the lease, for logs only. The lease token is never on `Article`."""
+    lease_expires_at: datetime | None = None
+    available_at: datetime
+    """Claimable once the database clock reaches this."""
     created_at: datetime
     updated_at: datetime
 
@@ -362,6 +383,45 @@ class Article(BaseModel):
         if self.status == "failed" and self.last_error_type is None:
             raise ValueError("a failed article needs last_error_type")
         return self
+
+    @model_validator(mode="after")
+    def _lease_matches_status(self) -> Self:
+        leased = self.lease_owner is not None
+        if leased != (self.lease_expires_at is not None):
+            raise ValueError("lease_owner and lease_expires_at must be both set or both None")
+        if self.status in RUNNING_STATUSES and not leased:
+            raise ValueError(f"a {self.status} article needs a lease")
+        if self.status in ("done", "failed") and leased:
+            raise ValueError(f"a {self.status} article holds no lease")
+        return self
+
+
+class Lease(BaseModel):
+    """A claimed article and its lease token, the capability for its status writes. Never log the token."""
+
+    article: Article
+    token: str = Field(repr=False)
+
+    @field_validator("token")
+    @classmethod
+    def _canonical_uuid(cls, value: str) -> str:
+        if not is_canonical_uuid(value):
+            raise ValueError("token must be a canonical lowercase UUID")
+        return value
+
+    @model_validator(mode="after")
+    def _article_is_leased(self) -> Self:
+        if self.article.lease_owner is None:
+            raise ValueError("a leased article needs lease_owner")
+        return self
+
+
+def is_canonical_uuid(value: str) -> bool:
+    """Whether `value` is a UUID in its canonical lowercase hyphenated form."""
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
 
 
 class VoteTask(BaseModel):
