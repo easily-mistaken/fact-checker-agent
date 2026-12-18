@@ -20,7 +20,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 7 | Eval harness & scoring | Release 2 | done |
 | 8 | Data model | Release 3 | done |
 | 9 | Job queue & outbox | Release 3 | done |
-| 10 | Resumable pipeline worker | Release 3 | planned |
+| 10 | Resumable pipeline worker | Release 3 | in-progress |
 | 11 | Article API | Release 3 | planned |
 | 12 | Rate limit & retry policy | Release 4 | planned |
 | 13 | Fault injection suite | Release 4 | planned |
@@ -147,10 +147,19 @@ spec [0008](../specs/0008-job-queue-leases/index.md) · code in [src/factcheck/d
 - [x] Verify it: `/check verify job queue & outbox`
 - [x] Test it: `/test job queue & outbox`
 
-### 10. Resumable pipeline worker · needs a decision
+### 10. Resumable pipeline worker · in-progress
 Run the Release 1 pipeline inside a worker: take a lease on the article, persist after every step, run only missing (claim, sample) tasks on resume, and move a poison article to `failed` after capped retries.
 **Done when:** a worker resumed mid article skips extraction if claims exist and never calls the LLM again for a stored vote; statuses move `queued → extracting → verifying → synthesising → done | failed`.
-- [ ] Design it (spec): `/architect resumable pipeline worker`
+spec [0009](../specs/0009-resumable-pipeline-worker/index.md)
+- [x] Design it (spec): `/architect resumable pipeline worker`
+- [ ] Build it: `/develop resumable pipeline worker`
+  - [ ] Worker skateboard: `run_vote_tasks`, `first_step`, happy path `process_article`, `run_worker --once`, and the `submit`, `status`, `worker --once` commands (AC-2, AC-3, AC-6, AC-10, AC-13, AC-14, AC-17)
+  - [ ] Resume from any stored state: `verification_from_stored`, extraction reuse, `StepRefused`, resume matrix with call counts (AC-3, AC-6, AC-9)
+  - [ ] Failure policy: `WorkerConfig`, backoff and cap, `failure_action`, config error stop, abandon, `synth` probe, exit codes (AC-1, AC-4, AC-5, AC-8, AC-10, AC-12)
+  - [ ] Lease upkeep and shutdown: heartbeat with deadline, lost lease cancel, stop with refunded requeue, signal handlers (AC-7, AC-10, AC-11, AC-12, AC-17)
+  - [ ] Guarantees: `worker/` import boundary, `worker.*` logging and the log scan (AC-15, AC-16)
+- [ ] Verify it: `/check verify resumable pipeline worker`
+- [ ] Test it: `/test resumable pipeline worker`
 
 ### 11. Article API
 `POST /articles` returns an ID at once; `GET /articles/{id}` returns status, claims with spans, and the report when done. Resubmitting the same text returns the stored result with no LLM calls. BRIEF §3 already defines the shapes.
