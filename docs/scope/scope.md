@@ -150,14 +150,14 @@ spec [0008](../specs/0008-job-queue-leases/index.md) · code in [src/factcheck/d
 ### 10. Resumable pipeline worker · in-progress
 Run the Release 1 pipeline inside a worker: take a lease on the article, persist after every step, run only missing (claim, sample) tasks on resume, and move a poison article to `failed` after capped retries.
 **Done when:** a worker resumed mid article skips extraction if claims exist and never calls the LLM again for a stored vote; statuses move `queued → extracting → verifying → synthesising → done | failed`.
-spec [0009](../specs/0009-resumable-pipeline-worker/index.md)
+spec [0009](../specs/0009-resumable-pipeline-worker/index.md) · code in [src/factcheck/worker/](../../src/factcheck/worker/), `run_vote_tasks` in [src/factcheck/pipeline/verify.py](../../src/factcheck/pipeline/verify.py), and the `worker`, `submit`, `status` commands in [src/factcheck/cli.py](../../src/factcheck/cli.py)
 - [x] Design it (spec): `/architect resumable pipeline worker`
-- [ ] Build it: `/develop resumable pipeline worker`
-  - [ ] Worker skateboard: `run_vote_tasks`, `first_step`, happy path `process_article`, `run_worker --once`, and the `submit`, `status`, `worker --once` commands (AC-2, AC-3, AC-6, AC-10, AC-13, AC-14, AC-17)
-  - [ ] Resume from any stored state: `verification_from_stored`, extraction reuse, `StepRefused`, resume matrix with call counts (AC-3, AC-6, AC-9)
-  - [ ] Failure policy: `WorkerConfig`, backoff and cap, `failure_action`, config error stop, abandon, `synth` probe, exit codes (AC-1, AC-4, AC-5, AC-8, AC-10, AC-12)
-  - [ ] Lease upkeep and shutdown: heartbeat with deadline, lost lease cancel, stop with refunded requeue, signal handlers (AC-7, AC-10, AC-11, AC-12, AC-17)
-  - [ ] Guarantees: `worker/` import boundary, `worker.*` logging and the log scan (AC-15, AC-16)
+- [x] Build it: `/develop resumable pipeline worker`
+  - [x] Worker skateboard: `run_vote_tasks`, `first_step`, happy path `process_article`, `run_worker --once`, and the `submit`, `status`, `worker --once` commands (AC-2, AC-3, AC-6, AC-10, AC-13, AC-14, AC-17)
+  - [x] Resume from any stored state: `verification_from_stored`, extraction reuse, `StepRefused`, resume matrix with call counts (AC-3, AC-6, AC-9)
+  - [x] Failure policy: `WorkerConfig`, backoff and cap, `failure_action`, config error stop, abandon, `synth` probe, exit codes (AC-1, AC-4, AC-5, AC-8, AC-10, AC-12)
+  - [x] Lease upkeep and shutdown: heartbeat with deadline, lost lease cancel, stop with refunded requeue, signal handlers (AC-7, AC-10, AC-11, AC-12, AC-17)
+  - [x] Guarantees: `worker/` import boundary, `worker.*` logging and the log scan (AC-15, AC-16)
 - [ ] Verify it: `/check verify resumable pipeline worker`
 - [ ] Test it: `/test resumable pipeline worker`
 
