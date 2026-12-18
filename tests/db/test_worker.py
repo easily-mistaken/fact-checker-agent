@@ -650,12 +650,16 @@ async def test_stop_during_the_done_write_lets_it_finish(hooked: HookedStore, se
             await asyncio.sleep(0.05)
 
     hooked.hook_before("transition", stop_while_finishing)
-    result = await run_worker(store=hooked, client=fake_llm(), settings=settings, stop=stop, once=False, worker_id="w")
+    with capture_logs() as logs:
+        result = await run_worker(
+            store=hooked, client=fake_llm(), settings=settings, stop=stop, once=False, worker_id="w"
+        )
     assert result == "stopped"
     article = await hooked.get_article(AID)
     assert article is not None
     assert article.status == "done"
     assert hooked.calls_to("requeue") == []
+    assert len(events(logs, "worker.article_done")) == 1  # the stop does not skip the success log
 
 
 async def test_stop_while_idle_returns_stopped(hooked: HookedStore, settings: Settings) -> None:
@@ -861,3 +865,66 @@ async def test_a_failing_stop_requeue_is_logged_and_ignored(hooked: HookedStore,
         )
     assert result == "stopped"
     assert events(logs, "worker.stop_requeue_failed")[0]["error_type"] == "LeaseLost"
+
+
+# Review fixes (docs/reviews/2026-12-18-feat-resumable-pipeline-worker.md)
+
+
+async def test_stop_during_a_retry_requeue_still_logs_it(hooked: HookedStore, settings: Settings) -> None:
+    """covers: AC-11, AC-16 (a final write that finishes under a stop still logs `worker.retry_scheduled`)."""
+    await hooked.create_article(ARTICLE, k=K)
+    stop = asyncio.Event()
+
+    async def stop_while_requeueing(*_: Any) -> None:
+        stop.set()
+        await asyncio.sleep(0.05)
+
+    hooked.hook_before("requeue", stop_while_requeueing)
+    with capture_logs() as logs:
+        result = await run_worker(
+            store=hooked, client=fake_llm(extract=LLMTimeout("slow")), settings=settings, stop=stop, once=False,
+            worker_id="w",
+        )  # fmt: skip
+    assert result == "stopped"
+    assert hooked.calls_to("requeue") == [("requeue", (15.0, False))]  # the retry only, no second stop requeue
+    (retry,) = events(logs, "worker.retry_scheduled")
+    assert retry["error_type"] == "LLMTimeout"
+
+
+async def test_a_bug_in_the_heartbeat_goes_through_the_failure_policy(hooked: HookedStore, settings: Settings) -> None:
+    """covers: AC-7, AC-8 (a heartbeat that raises something other than a store error is a `retry`, not a crash)."""
+    lease = await claim(hooked, ARTICLE)
+
+    async def bug(*_: Any) -> None:
+        raise ValueError("heartbeat bug")
+
+    hooked.hook_before("heartbeat", bug)
+    fake = fake_llm(delay_s=lambda c: 0.2 if c.prompt_id == "verify@v1" else 0.0)
+    with capture_logs() as logs:
+        assert await work(hooked, fake, settings, lease, heartbeat_interval_s=0.01) == "requeued"
+    assert events(logs, "worker.heartbeat_failed")[0]["error_type"] == "ValueError"
+    (retry,) = events(logs, "worker.retry_scheduled")
+    assert retry["error_type"] == "ValueError"
+    assert "exc_info" in retry  # a real bug keeps its traceback
+    article = await hooked.get_article(AID)
+    assert article is not None
+    assert (article.status, article.attempts) == ("queued", 1)
+
+
+async def test_run_worker_drives_each_lease_through_process_article(
+    hooked: HookedStore, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """covers: AC-10, AC-11 (the loop runs `process_article`, with the queue's heartbeat interval)."""
+    import factcheck.worker.loop as loop
+
+    seen: list[float] = []
+    real = loop.process_article
+
+    async def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs["heartbeat_interval_s"])
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(loop, "process_article", spy)
+    await hooked.create_article(ARTICLE, k=K)
+    assert await once(hooked, fake_llm(), settings) == "drained"
+    assert seen == [settings.queue.heartbeat_s]

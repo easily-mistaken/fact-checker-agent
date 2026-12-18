@@ -2,8 +2,10 @@
 
 Two tasks run per lease: the work task (extract, verify, synthesise, then `done`) and the heartbeat task.
 Whichever ends first decides: work ending gives its outcome; the heartbeat ending means the lease is gone,
-so the work is cancelled. Before every final status write (`done`, `mark_failed`, `requeue`) the heartbeat
-is stopped, and the write itself is shielded, so neither a late heartbeat nor a stop signal can cut it short.
+so the work is cancelled (a heartbeat that fails with a bug cancels the work too, then goes through the
+failure policy like any work error). Before every final status write (`done`, `mark_failed`, `requeue`) the
+heartbeat is stopped, and the write itself is shielded, so neither a late heartbeat nor a stop signal can cut
+it short. The write's success log runs inside the shielded task, so it is logged even under a stop.
 The lease token goes only to `Store` calls; it is never logged.
 """
 
@@ -72,7 +74,7 @@ async def drain(task: asyncio.Task[Any]) -> None:
 
 
 class ArticleRun:
-    """The state of one lease while it is worked. `cause` holds the store error behind an `abandoned` outcome."""
+    """The state of one lease while it is worked. `on_abandoned` gets the store error behind `abandoned`."""
 
     def __init__(
         self,
@@ -83,6 +85,7 @@ class ArticleRun:
         settings: Settings,
         heartbeat_interval_s: float,
         lease_started_at: float,
+        on_abandoned: Callable[[StoreError], None] | None = None,
     ) -> None:
         self._lease = lease
         self._id = lease.article.id
@@ -96,7 +99,7 @@ class ArticleRun:
         self._beat: asyncio.Task[Literal["lost"]] | None = None
         self._heartbeat_stopped = False
         self._final: tuple[asyncio.Task[Any], ArticleOutcome] | None = None
-        self.cause: StoreError | None = None
+        self._on_abandoned = on_abandoned
 
     async def run(self) -> ArticleOutcome:
         """Work the article to an outcome. Raises the original error after a `stop_worker` requeue.
@@ -130,7 +133,10 @@ class ArticleRun:
             error = beat.exception()
             if error is not None:
                 await drain(work)
-                raise error
+                if not isinstance(error, Exception):
+                    raise error
+                log.error("worker.heartbeat_failed", error_type=type(error).__name__, error=short_error(error))
+                return await self._handle(error)  # a bug in the heartbeat: classified like a work error
             log.warning("worker.lease_lost", source="heartbeat")
             await drain(work)
             return "lost"
@@ -180,10 +186,15 @@ class ArticleRun:
         if result.report is None:
             await self._synthesise(result)
         changed = await self._final_write(
-            lambda: self._store.transition(self._id, "done", lease_token=self._lease.token), ends="done"
+            lambda: self._store.transition(self._id, "done", lease_token=self._lease.token),
+            ends="done",
+            on_success=lambda changed: self._log_done() if changed else None,
         )
         if not changed:
             await self._check_refused("done")
+            self._log_done()
+
+    def _log_done(self) -> None:
         elapsed_ms = round((time.perf_counter() - self._started) * 1000)
         log.info("worker.article_done", latency_ms=elapsed_ms)
 
@@ -260,29 +271,33 @@ class ArticleRun:
                 if self._attempts >= self._settings.queue.max_attempts:
                     return await self._fail(exc)
                 delay_s = retry_delay_s(self._attempts, self._settings.worker)
-                outcome = await self._end(
+                return await self._end(
                     lambda: self._store.requeue(self._id, lease_token=self._lease.token, delay_s=delay_s),
                     ends="requeued",
+                    on_success=lambda: log.warning(
+                        "worker.retry_scheduled", attempts=self._attempts, delay_s=delay_s, **fields
+                    ),
                 )
-                if outcome == "requeued":
-                    log.warning("worker.retry_scheduled", attempts=self._attempts, delay_s=delay_s, **fields)
-                return outcome
 
     async def _fail(self, exc: Exception) -> ArticleOutcome:
-        outcome = await self._end(
+        return await self._end(
             lambda: self._store.mark_failed(
                 self._id, lease_token=self._lease.token, error_type=type(exc).__name__, error=str(exc)
             ),
             ends="failed",
+            on_success=lambda: log.error("worker.article_failed", attempts=self._attempts, **_failure_fields(exc)),
         )
-        if outcome == "failed":
-            log.error("worker.article_failed", attempts=self._attempts, **_failure_fields(exc))
-        return outcome
 
-    async def _end(self, write: Callable[[], Coroutine[Any, Any, None]], *, ends: ArticleOutcome) -> ArticleOutcome:
+    async def _end(
+        self,
+        write: Callable[[], Coroutine[Any, Any, None]],
+        *,
+        ends: ArticleOutcome,
+        on_success: Callable[[], None] | None = None,
+    ) -> ArticleOutcome:
         """A failure handler's final write: `ends` on success, `lost` on `LeaseLost`, `abandoned` on a store error."""
         try:
-            await self._final_write(write, ends=ends)
+            await self._final_write(write, ends=ends, on_success=None if on_success is None else lambda _: on_success())
         except LeaseLost:
             log.warning("worker.lease_lost", source="status_write")
             return "lost"
@@ -291,17 +306,32 @@ class ArticleRun:
         return ends
 
     def _abandon(self, exc: StoreError) -> ArticleOutcome:
-        self.cause = exc
+        if self._on_abandoned is not None:
+            self._on_abandoned(exc)
         log.error("worker.abandoned", error_type=type(exc).__name__, error=short_error(exc))
         return "abandoned"
 
-    async def _final_write[T](self, write: Callable[[], Coroutine[Any, Any, T]], *, ends: ArticleOutcome) -> T:
+    async def _final_write[T](
+        self,
+        write: Callable[[], Coroutine[Any, Any, T]],
+        *,
+        ends: ArticleOutcome,
+        on_success: Callable[[T], None] | None = None,
+    ) -> T:
         """Stop the heartbeat, then run the write shielded: a cancel cannot cut it short (AC-7, AC-11).
 
         `ends` is the outcome the write gives when it succeeds (a `done` transition returning `False` does not).
+        `on_success` (the write's log line) runs inside the shielded task, so a stop cannot skip it either.
         """
         await self._stop_heartbeat()
-        task = asyncio.create_task(write())
+
+        async def shielded() -> T:
+            value = await write()
+            if on_success is not None:
+                on_success(value)
+            return value
+
+        task = asyncio.create_task(shielded())
         self._final = (task, ends)
         return await asyncio.shield(task)
 
@@ -348,11 +378,14 @@ async def process_article(
     settings: Settings,
     heartbeat_interval_s: float,
     lease_started_at: float,
+    on_abandoned: Callable[[StoreError], None] | None = None,
 ) -> ArticleOutcome:
-    """Drive one claimed article from its stored state to an outcome (AC-6).
+    """Drive one claimed article from its stored state to an outcome (AC-6). `run_worker` calls this per lease.
 
-    `lease_started_at` is `time.monotonic()` read just before `claim_next` was sent. Raises `LLMRequestError` or
-    `PromptError` again after requeueing the article with a refund, so the caller stops the worker.
+    `lease_started_at` is `time.monotonic()` read just before `claim_next` was sent. `on_abandoned`, if given,
+    receives the store error behind an `abandoned` outcome (the loop raises it with `--once`). Raises
+    `LLMRequestError` or `PromptError` again after requeueing the article with a refund, so the caller stops
+    the worker.
     """
     run = ArticleRun(
         lease,
@@ -361,5 +394,6 @@ async def process_article(
         settings=settings,
         heartbeat_interval_s=heartbeat_interval_s,
         lease_started_at=lease_started_at,
+        on_abandoned=on_abandoned,
     )
     return await run.run()

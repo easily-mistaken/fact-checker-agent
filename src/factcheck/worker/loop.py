@@ -6,7 +6,8 @@ Signals and exit codes live in `cli.py`; here a stop is an `asyncio.Event` and t
 import asyncio
 import contextlib
 import time
-from typing import Literal
+from collections.abc import Coroutine
+from typing import Any, Literal
 
 import structlog
 
@@ -14,7 +15,7 @@ from factcheck.config import Settings
 from factcheck.llm.client import LLMClient
 from factcheck.models import Lease
 from factcheck.store import Store, StoreError, StoreUnavailable
-from factcheck.worker.article import ArticleRun, drain, short_error
+from factcheck.worker.article import ArticleOutcome, drain, process_article, short_error
 
 log = structlog.get_logger(__name__)
 
@@ -41,10 +42,10 @@ async def _requeue_on_stop(store: Store, lease: Lease) -> None:
 
 
 async def _work_until_stop(
-    run: ArticleRun, lease: Lease, *, store: Store, stop: asyncio.Event
-) -> Literal["done", "requeued", "failed", "lost", "abandoned", "stopped"]:
-    """Run one article, or stop it when `stop` is set first (AC-11)."""
-    article = asyncio.create_task(run.run())
+    processing: Coroutine[Any, Any, ArticleOutcome], lease: Lease, *, store: Store, stop: asyncio.Event
+) -> ArticleOutcome | Literal["stopped"]:
+    """Run one `process_article` call as a task, or stop it when `stop` is set first (AC-11)."""
+    article = asyncio.create_task(processing)
     stopper = asyncio.create_task(stop.wait())
     try:
         await asyncio.wait({article, stopper}, return_when=asyncio.FIRST_COMPLETED)
@@ -113,19 +114,21 @@ async def _loop(
             await _requeue_on_stop(store, lease)
             return "stopped"
 
-        run = ArticleRun(
+        causes: list[StoreError] = []
+        processing = process_article(
             lease,
             store=store,
             client=client,
             settings=settings,
             heartbeat_interval_s=queue.heartbeat_s,
             lease_started_at=lease_started_at,
+            on_abandoned=causes.append,
         )
-        outcome = await _work_until_stop(run, lease, store=store, stop=stop)
+        outcome = await _work_until_stop(processing, lease, store=store, stop=stop)
         if outcome == "stopped":
             return "stopped"
         if outcome == "abandoned":
             if once:
-                raise run.cause or StoreUnavailable(f"article {lease.article.id} was abandoned")
+                raise causes[0] if causes else StoreUnavailable(f"article {lease.article.id} was abandoned")
             await _pause(stop, queue.poll_interval_s)
     return "stopped"
