@@ -1,7 +1,7 @@
 # 0009. Resumable pipeline worker driven by stored state
 
 **Date**: 2026-12-18
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
