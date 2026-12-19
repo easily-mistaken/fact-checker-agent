@@ -42,6 +42,13 @@
       "source": "jsmastery-pro/skills",
       "sourceType": "github"
     },
+    "fastapi": {
+      "commit": "be154114d8e42cb8700f6da5e674581ee45acca0",
+      "computedHash": "c7352a891661cb363b34efb64ff6d5156dec150f3959f52d6582f054e1502cec",
+      "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
+      "source": "fastapi/fastapi",
+      "sourceType": "github"
+    },
     "openai-docs": {
       "commit": "49f948faa9258a0c61caceaf225e179651397431",
       "computedHash": "836d1fec6c7c5460feb082fd9c86725cbe10486e009e1a3e9e8ebf877a33edd5",
