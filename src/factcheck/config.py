@@ -132,6 +132,14 @@ class WorkerConfig(BaseModel):
         return self
 
 
+class ApiConfig(BaseModel):
+    """The HTTP API that `factcheck serve` runs (spec 0010)."""
+
+    host: str = "127.0.0.1"
+    """Interface to listen on. Localhost by default: the API has no auth (spec 0010, security model)."""
+    port: int = Field(default=8000, ge=1, le=65535)
+
+
 def _is_odd(value: int) -> int:
     if value % 2 == 0:
         raise ValueError(f"votes_k must be odd so a vote cannot tie, got {value}")
@@ -160,6 +168,7 @@ class Settings(BaseSettings):
     evals: EvalsConfig = EvalsConfig()
     queue: QueueConfig = QueueConfig()
     worker: WorkerConfig = WorkerConfig()
+    api: ApiConfig = ApiConfig()
 
     allow_unlocked_prompts: bool = False
     log_format: Literal["auto", "pretty", "json"] = "auto"
