@@ -928,3 +928,34 @@ async def test_run_worker_drives_each_lease_through_process_article(
     await hooked.create_article(ARTICLE, k=K)
     assert await once(hooked, fake_llm(), settings) == "drained"
     assert seen == [settings.queue.heartbeat_s]
+
+
+async def test_a_heartbeat_bug_after_the_final_write_began_is_logged_not_acted_on(
+    hooked: HookedStore, settings: Settings
+) -> None:
+    """covers: AC-7, AC-16 (spec 0009 Follow-up: a late heartbeat bug is logged once; the outcome stays `done`)."""
+    lease = await claim(hooked, ARTICLE)
+    entered = asyncio.Event()
+
+    async def bug_when_cancelled(*_: Any) -> None:
+        entered.set()
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            raise ValueError("heartbeat bug while stopping") from None
+
+    async def wait_for_beat(to: ArticleStatus) -> None:
+        if to == "verifying":
+            await entered.wait()  # a beat is in flight before the work can reach its final write
+
+    hooked.hook_before("heartbeat", bug_when_cancelled)
+    hooked.hook_before("transition", wait_for_beat)
+    with capture_logs() as logs:
+        assert await work(hooked, fake_llm(), settings, lease, heartbeat_interval_s=0.01) == "done"
+    (failed,) = events(logs, "worker.heartbeat_failed")
+    assert failed["error_type"] == "ValueError"
+    assert failed["ignored"] is True
+    assert "exc_info" in failed  # a real bug keeps its traceback
+    assert events(logs, "worker.retry_scheduled") == []
+    assert len(events(logs, "worker.article_done")) == 1
+    assert hooked.calls_to("requeue", "mark_failed") == []

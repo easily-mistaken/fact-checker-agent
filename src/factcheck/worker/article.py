@@ -49,7 +49,7 @@ def short_error(exc: BaseException) -> str:
     return str(exc)[:MAX_LOG_ERROR_CHARS]
 
 
-def _failure_fields(exc: Exception) -> dict[str, Any]:
+def _failure_fields(exc: BaseException) -> dict[str, Any]:
     fields: dict[str, Any] = {"error_type": type(exc).__name__, "error": short_error(exc)}
     if not isinstance(exc, _EXPECTED_ERRORS):
         fields["exc_info"] = exc  # a real bug: keep its traceback
@@ -98,6 +98,7 @@ class ArticleRun:
         self._started = time.perf_counter()
         self._beat: asyncio.Task[Literal["lost"]] | None = None
         self._heartbeat_stopped = False
+        self._beat_error_logged = False
         self._final: tuple[asyncio.Task[Any], ArticleOutcome] | None = None
         self._on_abandoned = on_abandoned
 
@@ -127,6 +128,7 @@ class ArticleRun:
             done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
             if work in done:
                 await drain(beat)
+                self._log_ignored_beat_error(beat)
                 return work.result()
             if self._heartbeat_stopped or beat.cancelled():
                 continue  # a final write has begun: a heartbeat result now is ignored
@@ -135,6 +137,7 @@ class ArticleRun:
                 await drain(work)
                 if not isinstance(error, Exception):
                     raise error
+                self._beat_error_logged = True
                 log.error("worker.heartbeat_failed", error_type=type(error).__name__, error=short_error(error))
                 return await self._handle(error)  # a bug in the heartbeat: classified like a work error
             log.warning("worker.lease_lost", source="heartbeat")
@@ -149,6 +152,7 @@ class ArticleRun:
             current.uncancel()  # this cancel is handled here; a second one still interrupts the waits below
         await drain(work)
         await drain(beat)
+        self._log_ignored_beat_error(beat)
         if work.done() and not work.cancelled():
             return work.result()  # it finished before the cancel landed
         if self._final is not None:
@@ -341,6 +345,20 @@ class ArticleRun:
         self._heartbeat_stopped = True
         if self._beat is not None:
             await drain(self._beat)
+            self._log_ignored_beat_error(self._beat)
+
+    def _log_ignored_beat_error(self, beat: asyncio.Task[Literal["lost"]]) -> None:
+        """Log a heartbeat error that ended up ignored (a final write had begun, or the work ended first).
+
+        Nothing else is done with it: the outcome is already decided. Logged once, with a traceback for a bug.
+        """
+        if self._beat_error_logged or not beat.done() or beat.cancelled():
+            return
+        error = beat.exception()
+        if error is None:
+            return
+        self._beat_error_logged = True
+        log.error("worker.heartbeat_failed", ignored=True, **_failure_fields(error))
 
     async def _heartbeat(self) -> Literal["lost"]:
         """Extend the lease every interval. Returns `"lost"` once it is gone; it never raises for a store error.
