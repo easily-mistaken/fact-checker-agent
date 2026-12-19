@@ -77,7 +77,7 @@ The smaller calls, made during the design conversation (your pick) or by me wher
 | Compose | Postgres only (yours) | Fastest loop; revisit at #13 | api and worker services |
 | Auth and bind | none, `127.0.0.1` by default (yours) | Single local user; auth decided with the UI | static API key |
 | CORS | none until Release 5 (yours) | No browser client yet | configurable allowlist |
-| Size cap | 413 by byte size before reading it all (yours), through FastAPI's built in `max_body_size` (from the `fastapi` skill, after the cross check), with a small ASGI middleware only as fallback | Bounds memory per request with no custom streaming code | rely on `validate_article` |
+| Size cap | 413 by byte size before reading it all (yours), through a small pure ASGI middleware in `api/limits.py`, inside the request log (amended 2026-12-19; first built on FastAPI's `max_body_size`) | Bounds memory per request, and the log always sees the status the client got; `max_body_size` wraps outside user middleware and could log 200 for a 413 | rely on `validate_article` |
 | NUL and bad UTF-8 | checked in the API, 422 (cross check) | `create_article` raises `ValueError` for NUL, which would be a 500 | map `ValueError` globally, which would hide real bugs |
 | Request log middleware | pure ASGI, outermost (cross check) | `BaseHTTPMiddleware` runs the handler in another task, hiding context variables | `BaseHTTPMiddleware` |
 | FastAPI install | plain `fastapi`, not `[standard]` (yours) | The `fastapi` skill defaults to `[standard]`; you chose a lean lockfile on purpose | `fastapi[standard]` |
@@ -91,4 +91,5 @@ The smaller calls, made during the design conversation (your pick) or by me wher
 | Failed vote detail | `error_type` only (mine) | Says why a vote failed without provider messages | full `error` text |
 | FastAPI import | lazy inside `serve` (mine) | Other CLI commands stay fast | top level import |
 | Request logs | structlog `api.request` with the route template; uvicorn access log off (mine) | One log stream, with no IDs or text in the path field | uvicorn's access log |
+| 413 and 405 log route | 413 by `Content-Length`: `unmatched` (refused before routing); streamed 413: the route reading the body; 405: the matched route (amended 2026-12-19 after `/check verify` and its cross check) | Each logs what is actually known when the response is decided | keep FastAPI's `max_body_size` and document the wrong status |
 | OpenAPI docs | on (mine) | Free documentation on localhost | off |
