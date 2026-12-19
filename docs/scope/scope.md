@@ -161,10 +161,10 @@ spec [0009](../specs/0009-resumable-pipeline-worker/index.md) · code in [src/fa
 - [x] Verify it: `/check verify resumable pipeline worker`
 - [x] Test it: `/test resumable pipeline worker`
 
-### 11. Article API
-`POST /articles` returns an ID at once; `GET /articles/{id}` returns status, claims with spans, and the report when done. Resubmitting the same text returns the stored result with no LLM calls. BRIEF §3 already defines the shapes.
+### 11. Article API · needs a decision
+`POST /articles` returns an ID at once; `GET /articles/{id}` returns status, claims with spans, and the report when done. Resubmitting the same text returns the stored result with no LLM calls. BRIEF §3 already defines the shapes; still open (from specs 0008 and 0009): whether resubmitting a `failed` article requeues it, which stored fields the response leaves out (`lease_owner`), how store errors map to HTTP codes, and how the API and the worker run side by side.
 **Done when:** 5 articles submitted concurrently all finish and are queryable; a duplicate submit makes zero LLM calls.
-- [ ] Build it: `/develop article API`
+- [ ] Design it (spec): `/architect article API`
 
 ## Release 4: Hardened (M3)
 
