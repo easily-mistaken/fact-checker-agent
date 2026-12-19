@@ -18,9 +18,11 @@ from api_support import (
     verified,
 )
 from structlog.testing import capture_logs
+from structlog.typing import EventDict
 from typer.testing import CliRunner
 
 from factcheck.api.app import create_app, max_request_bytes
+from factcheck.api.limits import declared_length
 from factcheck.api.schemas import article_resource, submitted
 from factcheck.cli import app as cli_app
 from factcheck.config import ApiConfig, Settings
@@ -294,6 +296,86 @@ async def test_openapi_lists_the_routes() -> None:
     async for client in _client(DownStore(StoreError("unused"))):
         paths = (await client.get("/openapi.json")).json()["paths"]
         assert set(paths) == {"/articles", "/articles/{article_id}", "/articles/{article_id}/retry", "/health"}
+
+
+# --- Body cap and its log lines (AC-10, AC-17). The store is down, so a 413 proves no route ran. ---
+
+CAP = max_request_bytes(Settings(_env_file=None))  # pyright: ignore[reportCallIssue]  -- a real pydantic-settings init argument
+TOO_LARGE = {"detail": "request body too large"}
+
+
+def _oversized() -> bytes:
+    return b'{"body": "' + b"x" * CAP + b'"}'
+
+
+async def _streamed_oversized() -> AsyncIterator[bytes]:
+    chunk = b"x" * 65_536
+    yield b'{"body": "'
+    for _ in range(CAP // len(chunk) + 2):
+        yield chunk
+    yield b'"}'
+
+
+def _request_lines(logs: list[EventDict]) -> list[tuple[str, str, int]]:
+    return [(e["method"], e["route"], e["status_code"]) for e in logs if e["event"] == "api.request"]
+
+
+@pytest.mark.parametrize("path", ["/articles", f"/articles/{AID}/retry", "/nowhere"])
+async def test_an_oversized_content_length_is_413_before_routing(down: httpx.AsyncClient, path: str) -> None:
+    # covers: AC-10, AC-17 (refused before routing, so the route is unmatched and the log says 413)
+    with capture_logs() as logs:
+        response = await down.post(path, content=_oversized(), headers={"content-type": "application/json"})
+    assert response.status_code == 413
+    assert response.json() == TOO_LARGE
+    assert _request_lines(logs) == [("POST", "unmatched", 413)]
+
+
+async def test_a_streamed_body_over_the_cap_is_413_logged_under_its_route(down: httpx.AsyncClient) -> None:
+    # covers: AC-10, AC-17 (no Content-Length: refused while the route reads it)
+    with capture_logs() as logs:
+        response = await down.post(
+            "/articles", content=_streamed_oversized(), headers={"content-type": "application/json"}
+        )
+    assert "content-length" not in response.request.headers
+    assert response.status_code == 413
+    assert response.json() == TOO_LARGE
+    assert _request_lines(logs) == [("POST", "/articles", 413)]
+
+
+async def test_a_streamed_body_to_a_route_that_never_reads_it_is_not_refused(down: httpx.AsyncClient) -> None:
+    # covers: AC-10 (the cap guards bodies a route reads; retry never holds this one)
+    response = await down.post(f"/articles/{AID}/retry", content=_streamed_oversized())
+    assert response.status_code == 503  # the route ran and met the down store
+
+
+async def test_a_body_at_the_cap_reaches_the_route(down: httpx.AsyncClient) -> None:
+    # covers: AC-10
+    payload = b'{"body": "' + b"x" * (CAP - 12) + b'"}'
+    assert len(payload) == CAP
+    response = await down.post("/articles", content=payload, headers={"content-type": "application/json"})
+    assert response.status_code == 422  # past the cap, then refused by the character limit
+
+
+async def test_a_405_logs_the_route_its_path_matched(down: httpx.AsyncClient) -> None:
+    # covers: AC-17
+    with capture_logs() as logs:
+        response = await down.delete("/articles")
+    assert response.status_code == 405
+    assert _request_lines(logs) == [("DELETE", "/articles", 405)]
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ([(b"content-length", b"42")], 42),
+        ([(b"content-length", b"-1")], None),
+        ([(b"content-length", b"4x")], None),
+        ([], None),
+    ],
+)
+def test_declared_length_reads_only_a_plain_number(headers: list[tuple[bytes, bytes]], expected: int | None) -> None:
+    # covers: AC-10
+    assert declared_length({"type": "http", "headers": headers}) == expected
 
 
 # --- serve (AC-15) ---

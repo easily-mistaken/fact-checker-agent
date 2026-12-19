@@ -171,6 +171,7 @@ spec [0010](../specs/0010-article-api/index.md) · code in [src/factcheck/api/](
   - [x] Retry and health: `POST /articles/{id}/retry`, `GET /health` (AC-12, AC-13)
   - [x] Hardening: `max_body_size` 413 cap, request logging middleware (AC-10, AC-17)
   - [x] Done when proof: 5 concurrent submits, two workers, duplicate makes zero LLM calls (AC-19)
+  - [x] Body limit fix (spec amended 2026-12-19): swap `max_body_size` for the `api/limits.py` middleware inside the request log, so a 413 logs status 413; 405 logs its route (AC-10, AC-17)
 - [ ] Verify it: `/check verify article API`
 - [ ] Test it: `/test article API`
 

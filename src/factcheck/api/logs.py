@@ -52,8 +52,7 @@ class RequestLogMiddleware:
         try:
             await self.app(scope, receive, send_and_record)
         except Exception:
-            # A response that already started keeps its status (the body limit sends its own 413 and then
-            # raises an internal signal); otherwise the exception becomes FastAPI's 500 outside this middleware.
+            # A response that already started keeps its status; otherwise the exception becomes the server's 500.
             emit(status if status is not None else 500)
             raise
         else:

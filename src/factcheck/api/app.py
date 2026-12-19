@@ -13,6 +13,7 @@ import structlog
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 
 from factcheck.api.errors import install_error_handlers
+from factcheck.api.limits import BodyLimitMiddleware
 from factcheck.api.logs import RequestLogMiddleware
 from factcheck.api.schemas import ArticleResource, Health, SubmitRequest, SubmittedArticle, article_resource, submitted
 from factcheck.config import Settings
@@ -148,11 +149,12 @@ def create_app(*, store: Store, settings: Settings) -> FastAPI:
         title="factcheck",
         summary="Fact check articles with LLM voting (spec 0010).",
         lifespan=lifespan,
-        max_body_size=max_request_bytes(settings),
     )
     app.state.store = store
     app.state.settings = settings
     install_error_handlers(app)
     app.include_router(router)
+    # Added last is outermost: the log wraps the body limit, so every 413 is logged with its real status.
+    app.add_middleware(BodyLimitMiddleware, max_bytes=max_request_bytes(settings))
     app.add_middleware(RequestLogMiddleware)
     return app
