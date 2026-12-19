@@ -21,7 +21,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 8 | Data model | Release 3 | done |
 | 9 | Job queue & outbox | Release 3 | done |
 | 10 | Resumable pipeline worker | Release 3 | done |
-| 11 | Article API | Release 3 | in-progress |
+| 11 | Article API | Release 3 | done |
 | 12 | Rate limit & retry policy | Release 4 | planned |
 | 13 | Fault injection suite | Release 4 | planned |
 | 14 | Design system & UI foundation | Release 5 | planned |
@@ -161,7 +161,7 @@ spec [0009](../specs/0009-resumable-pipeline-worker/index.md) · code in [src/fa
 - [x] Verify it: `/check verify resumable pipeline worker`
 - [x] Test it: `/test resumable pipeline worker`
 
-### 11. Article API · in-progress
+### 11. Article API · done
 `POST /articles` returns an ID at once; `GET /articles/{id}` returns status, claims with spans, and the report when done. Resubmitting the same text returns the stored result with no LLM calls. BRIEF §3 already defines the shapes; still open (from specs 0008 and 0009): whether resubmitting a `failed` article requeues it, which stored fields the response leaves out (`lease_owner`), how store errors map to HTTP codes, and how the API and the worker run side by side.
 **Done when:** 5 articles submitted concurrently all finish and are queryable; a duplicate submit makes zero LLM calls.
 spec [0010](../specs/0010-article-api/index.md) · code in [src/factcheck/api/](../../src/factcheck/api/) and the `serve` command in [src/factcheck/cli.py](../../src/factcheck/cli.py)
@@ -171,8 +171,9 @@ spec [0010](../specs/0010-article-api/index.md) · code in [src/factcheck/api/](
   - [x] Retry and health: `POST /articles/{id}/retry`, `GET /health` (AC-12, AC-13)
   - [x] Hardening: `max_body_size` 413 cap, request logging middleware (AC-10, AC-17)
   - [x] Done when proof: 5 concurrent submits, two workers, duplicate makes zero LLM calls (AC-19)
-- [ ] Verify it: `/check verify article API`
-- [ ] Test it: `/test article API`
+  - [x] Body limit fix (spec amended 2026-12-19): swap `max_body_size` for the `api/limits.py` middleware inside the request log, so a 413 logs status 413; 405 logs its route (AC-10, AC-17)
+- [x] Verify it: `/check verify article API`
+- [x] Test it: `/test article API`
 
 ## Release 4: Hardened (M3)
 
