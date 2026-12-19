@@ -204,7 +204,6 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Weighted voting**: weights learned from the eval set
 - **Untrusted input guardrails**: prompt injection defence for article text · needs a decision
 - **Private articles**: stop sharing results across users for identical text · needs a decision
-- **Log a late heartbeat bug**: log `worker.heartbeat_failed` for a heartbeat error that arrives after the final write began (today it is dropped) · from spec 0009
 - **BRIEF §5.3 note**: point the BRIEF's synthesis prompt at spec 0004, which replaces it · from spec 0004
 - **Long articles**: chunked extraction with coreference across chunks, for input over `extract.max_article_chars` · needs a decision · from spec 0002
 - **Judge check set**: about 6 hand checked match maps (both `compound` items included) and a mode that scores `judge@vN` against them, so the judge's own error rate is known · from spec 0006
