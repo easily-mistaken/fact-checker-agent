@@ -10,14 +10,14 @@ Point `FACTCHECK_DATABASE_URL` at the **test** database for steps 1 to 6 and 8 t
 - [x] The `id` equals the sha256 of the canonical text (`canonical_article_text`): send the same text with CRLF line endings and surrounding spaces → 200, `created: false`, same `id`, same `updated_at` and `attempts` → AC-7, AC-8
 - [x] An article stored with `k=5` and resubmitted while `FACTCHECK_VOTES_K=3` keeps `k: 5` → AC-8
 - [x] Empty body, whitespace only, 50,001 characters, a NUL character, `{"body": 42}`, a missing `body` field → each 422, nothing stored → AC-9
-- [ ] A body over `12 * FACTCHECK_EXTRACT__MAX_ARTICLE_CHARS + 4096` bytes → 413 `{"detail": "request body too large"}`, the same when sent to `/articles/<id>/retry`; a 50,000 character body of `é` (escaped as `é`) → 202 → AC-10
+- [x] A body over `12 * FACTCHECK_EXTRACT__MAX_ARTICLE_CHARS + 4096` bytes → 413 `{"detail": "request body too large"}`, the same when sent to `/articles/<id>/retry`; a 50,000 character body of `é` (escaped as `é`) → 202 → AC-10
 - [x] `GET /articles/XYZ` and `GET /articles/<ID IN UPPERCASE>` → 404 `{"detail": "no article with id ..."}`; an unknown valid ID → 404 → AC-11
 - [x] `POST /articles/<queued id>/retry` → 409 naming `queued`; on a `done` article → 409 naming `done`; after a worker marks one `failed`: `POST /articles` returns it `failed` with `error: {type, message}` and does not requeue it, then `retry` → 202 `queued`, attempts 0, `error: null` → AC-12, AC-8, AC-4
 - [x] Run `uv run factcheck worker` beside `serve` on a real article (paid): polling GET shows `extracting` → `verifying` → `done`; while verifying some claims are `pending` with `votes: null` and `totals.pending` counts them; when done every claim is `verified` with votes (verdict, reasoning, model, prompt_id) and the report shows → AC-4, AC-5, AC-16
 - [x] No response contains `lease_owner`, `lease_expires_at`, a token, `raw_response`, `tokens_in`/`tokens_out`, `latency_ms`, or a vote's `error` message (check a GET taken while a worker holds the lease) → AC-6
-- [ ] With `FACTCHECK_LOG_FORMAT=json`: one `api.request` line per request with `method`, the route template (`/articles/{article_id}`), `status_code`, `duration_ms`, and `article_id` when the request names one; an unknown path logs `route: unmatched`; a 413 by `Content-Length` logs `route: unmatched` with `status_code: 413`, also when sent to retry; a 405 logs its route; no article text in any line → AC-17
+- [x] With `FACTCHECK_LOG_FORMAT=json`: one `api.request` line per request with `method`, the route template (`/articles/{article_id}`), `status_code`, `duration_ms`, and `article_id` when the request names one; an unknown path logs `route: unmatched`; a 413 by `Content-Length` logs `route: unmatched` with `status_code: 413`, also when sent to retry; a 405 logs its route; no article text in any line → AC-17
 - [x] `docker compose stop` while `serve` runs: every route → 503 `{"detail": "database unavailable"}` with `Retry-After: 5`, and an `api.store_error` warning; `docker compose start` → 200 again → AC-14, AC-13
-- [ ] SIGTERM (or Ctrl+C) stops `serve` after open requests finish; the process exits → AC-15
+- [x] SIGTERM (or Ctrl+C) stops `serve` after open requests finish; the process exits → AC-15
 
 ## Commands
 - [x] `uv run pytest tests/unit/test_api.py tests/unit/test_import_boundary.py tests/unit/test_store_port.py` → all pass offline → AC-2 to AC-6, AC-9 to AC-11, AC-13 to AC-15, AC-17, AC-18
