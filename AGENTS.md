@@ -5,7 +5,7 @@ Extracts the atomic factual claims in an English article, verifies each with sev
 ## Stack
 
 - **Language / Runtime**: Python 3.13, asyncio throughout (`AsyncOpenAI`, `TaskGroup`, `Semaphore`)
-- **Layout**: `src/` layout, one package `factcheck`: `llm/` (contract + OpenAI adapter + fake), `pipeline/`, `prompts/` (versioned Jinja), `evals/` (eval dataset loader and hash lock, judge, scoring, the `evals run` harness, run records and baselines; data in `evals/datasets/`), `store.py` (the `Store` port and its errors), `db/` (Postgres schema, Alembic migrations, `PostgresStore`, which is also the job queue: [spec 0008](docs/specs/0008-job-queue-leases/index.md)), `models.py`, `config.py`, `cli.py`; `api/` and `worker/` arrive in Release 3
+- **Layout**: `src/` layout, one package `factcheck`: `llm/` (contract + OpenAI adapter + fake), `pipeline/`, `prompts/` (versioned Jinja), `evals/` (eval dataset loader and hash lock, judge, scoring, the `evals run` harness, run records and baselines; data in `evals/datasets/`), `store.py` (the `Store` port and its errors), `db/` (Postgres schema, Alembic migrations, `PostgresStore`, which is also the job queue: [spec 0008](docs/specs/0008-job-queue-leases/index.md)), `worker/` (the resumable pipeline worker: [spec 0009](docs/specs/0009-resumable-pipeline-worker/index.md)), `models.py`, `config.py`, `cli.py`; `api/` arrives in Release 3
 - **Key dependencies**: `openai` (Responses API, Structured Outputs), Pydantic + pydantic-settings, Jinja2, Typer + Rich, structlog, rapidfuzz (fuzzy span matching), SQLAlchemy 2 Core (async, no ORM) + psycopg 3 + Alembic on Postgres 17 ([spec 0007](docs/specs/0007-data-model/index.md)); FastAPI in Release 3 ([spec 0001](docs/specs/0001-stack-architecture/index.md))
 - **Package manager**: uv (`pyproject.toml` + `uv.lock`)
 - **Tooling** (config in `pyproject.toml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`): Ruff (lint + format), Pyright strict, pre-commit (ruff check, ruff format, pyright on every commit), GitHub Actions CI on push (ruff, pyright, pytest via uv, with a Postgres 17 service so the `db` tests run)
@@ -18,7 +18,7 @@ Skateboard: ship the smallest usable whole first (a CLI that fact checks one art
 
 ```bash
 uv sync                           # install
-uv run factcheck --help           # CLI (ping, extract, verify, run, prompts lock, evals check, evals lock, evals run, db upgrade, db current)
+uv run factcheck --help           # CLI (ping, extract, verify, run, submit, status, worker, prompts lock, evals check, evals lock, evals run, db upgrade, db current)
 uv run factcheck extract article.md # extract claims with spans (--json for JSON, - reads stdin; needs OPENAI_API_KEY)
 uv run factcheck verify article.md # extract, then k votes per claim (--json; exit 1 if any claim failed; needs OPENAI_API_KEY)
 uv run factcheck run article.md   # end to end: extract, verify, then summary (--json adds report + report_error; exit 1 on failed claims or no summary; needs OPENAI_API_KEY)
@@ -28,6 +28,9 @@ uv run factcheck evals check      # check the eval datasets' labels and locks (-
 uv run factcheck evals lock       # freeze new dataset versions in evals/datasets/lock.json
 uv run factcheck evals run        # score extraction and verification on the datasets (--set, --step extract|verify, --item, --save-baseline, --against, --json; paid, use --item to keep it cheap; exit 1 on a failed item step or abort; logs warnings only unless FACTCHECK_LOG_LEVEL is set; needs OPENAI_API_KEY)
 docker compose up -d              # local Postgres 17 (databases factcheck and factcheck_test; URLs in .env.example)
+uv run factcheck submit article.md # queue an article and print its ID (--json, --retry-failed; - reads stdin; needs FACTCHECK_DATABASE_URL)
+uv run factcheck status <id>      # stored status, attempts, last error, claim counts, summary (--json)
+uv run factcheck worker           # work queued articles until SIGTERM or Ctrl+C (--once stops when none is claimable; paid; exit 2 bad config or prompt, 1 LLM or store failure)
 uv run factcheck db upgrade       # apply Alembic migrations to FACTCHECK_DATABASE_URL (db current prints the revision; exit 2 bad config, 1 connection/migration failure)
 uv run alembic revision --autogenerate -m "..."  # new migration after editing db/schema.py (alembic.ini holds no URL)
 uv run pytest                     # offline tests (live tests excluded; db tests skip unless FACTCHECK_TEST_DATABASE_URL is set)
@@ -46,6 +49,7 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title/index.md`.
 - Architecture: Clean Architecture, lightweight: ports as typing.Protocol (LLMClient, Store), adapters at the edges, pure functions inside the core (e.g. majority vote, agreement, span location). No extra layers, use-case classes, or duplicate DTOs.
 - Dependency rule: `pipeline/` imports only `llm.client`, `prompts.registry`, `models`, `config`; never `openai`, `typer`, `fastapi`, `sqlalchemy`, `psycopg`, `alembic`, `factcheck.store`, or `factcheck.evals` (enforced by `tests/unit/test_import_boundary.py`).
 - `store.py` (the `Store` port) imports only `models`; `db/` never imports `typer`, `rich`, `openai`, `fastapi`, or `factcheck.evals`. `PostgresStore` maps every SQLAlchemy and psycopg error to a `StoreError` type, and its data writes are idempotent (`ON CONFLICT`, compare and set updates), so a redelivered call is harmless.
+- `worker/` imports only `pipeline`, `llm.client`, `prompts.registry`, `store` (the port), `models`, and `config`; never `openai`, `typer`, `rich`, `fastapi`, `sqlalchemy`, `psycopg`, `alembic`, `factcheck.db`, or `factcheck.evals` (enforced by `tests/unit/test_import_boundary.py`). Worker conventions: [src/factcheck/worker/AGENTS.md](src/factcheck/worker/AGENTS.md).
 - Job queue ([spec 0008](docs/specs/0008-job-queue-leases/index.md)): a worker takes an article with `Store.claim_next` and gets a `Lease`. Every status write (`transition`, `mark_failed`, `requeue`) passes its `lease_token` and raises `LeaseLost` once the lease is gone (a repeat included), which means stop; only `create_article` and `requeue_failed` need no token. Lease times come from the database clock, never the worker's. Settings are `FACTCHECK_QUEUE__*` (`config.QueueConfig`).
 - Schema changes: edit `db/schema.py` (SQLAlchemy Core, every CHECK named with its short name, no native ENUMs), then add an Alembic revision; never edit an applied revision. `alembic check` must stay clean (a `db` test enforces it).
 - Every LLM call goes through `LLMClient.complete` with a Pydantic schema and a `prompt_id`. IDs and spans are computed in code, never by the LLM.
@@ -82,5 +86,7 @@ MCP servers: openai-docs (recommended, `claude mcp add --scope user --transport 
 ## Context files
 
 <!-- Nested AGENTS.md files are listed here as they are created -->
+
+- [src/factcheck/worker/AGENTS.md](src/factcheck/worker/AGENTS.md): the resumable pipeline worker (resume from stored rows, failure policy, heartbeat, shutdown)
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._
