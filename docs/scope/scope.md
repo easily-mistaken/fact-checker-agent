@@ -21,7 +21,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 8 | Data model | Release 3 | done |
 | 9 | Job queue & outbox | Release 3 | done |
 | 10 | Resumable pipeline worker | Release 3 | done |
-| 11 | Article API | Release 3 | planned |
+| 11 | Article API | Release 3 | in-progress |
 | 12 | Rate limit & retry policy | Release 4 | planned |
 | 13 | Fault injection suite | Release 4 | planned |
 | 14 | Design system & UI foundation | Release 5 | planned |
@@ -161,10 +161,18 @@ spec [0009](../specs/0009-resumable-pipeline-worker/index.md) · code in [src/fa
 - [x] Verify it: `/check verify resumable pipeline worker`
 - [x] Test it: `/test resumable pipeline worker`
 
-### 11. Article API · needs a decision
+### 11. Article API · in-progress
 `POST /articles` returns an ID at once; `GET /articles/{id}` returns status, claims with spans, and the report when done. Resubmitting the same text returns the stored result with no LLM calls. BRIEF §3 already defines the shapes; still open (from specs 0008 and 0009): whether resubmitting a `failed` article requeues it, which stored fields the response leaves out (`lease_owner`), how store errors map to HTTP codes, and how the API and the worker run side by side.
 **Done when:** 5 articles submitted concurrently all finish and are queryable; a duplicate submit makes zero LLM calls.
-- [ ] Design it (spec): `/architect article API`
+spec [0010](../specs/0010-article-api/index.md)
+- [x] Design it (spec): `/architect article API`
+- [ ] Build it: `/develop article API`
+  - [ ] API skateboard: deps, `ApiConfig`, `Store.ping`, response models and mapping, `POST /articles`, `GET /articles/{id}`, error handlers, `factcheck serve`, import boundary (AC-1 to AC-9, AC-11, AC-14 to AC-16, AC-18)
+  - [ ] Retry and health: `POST /articles/{id}/retry`, `GET /health` (AC-12, AC-13)
+  - [ ] Hardening: `max_body_size` 413 cap, request logging middleware (AC-10, AC-17)
+  - [ ] Done when proof: 5 concurrent submits, two workers, duplicate makes zero LLM calls (AC-19)
+- [ ] Verify it: `/check verify article API`
+- [ ] Test it: `/test article API`
 
 ## Release 4: Hardened (M3)
 
@@ -208,6 +216,8 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Long articles**: chunked extraction with coreference across chunks, for input over `extract.max_article_chars` · needs a decision · from spec 0002
 - **Judge check set**: about 6 hand checked match maps (both `compound` items included) and a mode that scores `judge@vN` against them, so the judge's own error rate is known · from spec 0006
 - **Eval refinements**: `evals run --repeat N` (mean, min/max) once baselines show run to run noise; a span agreement metric (extracted span vs gold span); `evals prune --keep N` for old run records · from spec 0006
+- **API auth, CORS, and rate limiting**: needed before the Release 5 UI or any exposure beyond localhost; the API ships with none, bound to 127.0.0.1 · needs a decision · from spec 0010
+- **`submit` NUL character bug**: `factcheck submit` likely crashes on a NUL character (`create_article` raises `ValueError`, which `submit` does not catch); confirm and fix with `/debug` · from spec 0010
 
 ## Legend
 
