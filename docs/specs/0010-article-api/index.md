@@ -1,7 +1,7 @@
 # 0010. Article API: a thin FastAPI edge over the Store port
 
 **Date**: 2026-12-19
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

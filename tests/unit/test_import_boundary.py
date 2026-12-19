@@ -91,3 +91,36 @@ def test_worker_modules_load_no_edge_library() -> None:
     modules, loaded = out.stdout.strip().split("|")
     assert modules == "article,loop,plan"
     assert loaded == ""
+
+
+def test_api_modules_load_no_storage_llm_or_cli_library() -> None:
+    """`api/` maps HTTP to the `Store` port (spec 0010, AC-18): no driver, no LLM SDK, no CLI, no server.
+
+    Each forbidden module is blocked outright, so an import of it from `api/` (or what `api/` imports) fails.
+    """
+    code = (
+        "import sys, pkgutil, importlib\n"
+        "blocked = ('openai', 'typer', 'rich', 'uvicorn', 'sqlalchemy', 'psycopg', 'alembic',\n"
+        "           'factcheck.db', 'factcheck.worker', 'factcheck.evals', 'factcheck.cli')\n"
+        "for name in blocked:\n"
+        "    sys.modules[name] = None\n"
+        "import factcheck.api\n"
+        "names = [m.name for m in pkgutil.iter_modules(factcheck.api.__path__)]\n"
+        "for name in names:\n"
+        "    importlib.import_module(f'factcheck.api.{name}')\n"
+        "loaded = [m for m in sys.modules if any(m == b or m.startswith(b + '.') for b in blocked)\n"
+        "          and sys.modules[m] is not None]\n"
+        "print(','.join(sorted(names)) + '|' + ','.join(sorted(loaded)))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    modules, loaded = out.stdout.strip().split("|")
+    assert modules == "app,errors,logs,schemas"
+    assert loaded == ""
+
+
+def test_the_cli_does_not_load_fastapi_until_serve_runs() -> None:
+    """`serve` imports FastAPI and uvicorn lazily, so other commands start fast (spec 0010, AC-15)."""
+    code = "import sys, factcheck.cli\nprint(','.join(m for m in ('fastapi', 'uvicorn') if m in sys.modules))\n"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == ""

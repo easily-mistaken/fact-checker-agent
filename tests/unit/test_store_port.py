@@ -37,6 +37,7 @@ PORT_METHODS = {
     "save_report",
     "get_result",
     "aclose",
+    "ping",  # spec 0010, AC-3
 }
 
 

@@ -186,6 +186,10 @@ class PostgresStore:
     async def aclose(self) -> None:
         await self._engine.dispose()
 
+    async def ping(self) -> None:
+        async with self._read() as conn:
+            await conn.execute(select(1))
+
     @asynccontextmanager
     async def _write(self) -> AsyncGenerator[AsyncConnection]:
         async with _mapped_errors(), self._engine.begin() as conn:

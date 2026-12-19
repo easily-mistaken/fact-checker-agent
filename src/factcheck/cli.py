@@ -24,7 +24,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
+from factcheck.config import ApiConfig, ConfigError, Settings, StepConfig, StepName, get_settings
 from factcheck.db.migrate import MigrationError, current_revision, upgrade
 from factcheck.db.store import PostgresStore
 from factcheck.evals.datasets import DATASET_NAMES, Dataset, DatasetInvalid, DatasetName, check_datasets, lock_new
@@ -588,6 +588,51 @@ def article_json(article: Article, *, created: bool) -> dict[str, object]:
         "attempts": article.attempts,
         "k": article.k,
     }
+
+
+@app.command()
+def serve(
+    host: str | None = typer.Option(None, "--host", help="Interface to listen on (default FACTCHECK_API__HOST)."),
+    port: int | None = typer.Option(
+        None, "--port", min=1, max=65535, help="Port to listen on (default FACTCHECK_API__PORT)."
+    ),
+) -> None:
+    """Serve the HTTP API until SIGTERM or Ctrl+C. It makes no LLM calls; run `factcheck worker` beside it."""
+    settings = _settings()
+    try:
+        settings.require_database_url()
+    except ConfigError as exc:
+        err.print(Text(str(exc)), style="red")
+        raise typer.Exit(2) from exc
+    api = ApiConfig(
+        host=host if host is not None else settings.api.host, port=port if port is not None else settings.api.port
+    )
+    settings = settings.model_copy(update={"api": api})
+    # Imported here, so the other commands never load FastAPI or uvicorn (spec 0010, AC-15).
+    import uvicorn
+
+    from factcheck.api.app import create_app
+
+    async def go() -> None:
+        store = await PostgresStore.connect(settings)
+        try:
+            config = uvicorn.Config(
+                create_app(store=store, settings=settings),
+                host=api.host,
+                port=api.port,
+                log_config=None,
+                access_log=False,
+                lifespan="on",
+            )
+            await uvicorn.Server(config).serve()
+        finally:
+            await store.aclose()  # the lifespan closes it too; disposing twice is harmless
+
+    try:
+        asyncio.run(go())
+    except StoreError as exc:
+        err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
+        raise typer.Exit(1) from exc
 
 
 @app.command()
