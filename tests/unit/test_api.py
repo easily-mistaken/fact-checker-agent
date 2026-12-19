@@ -26,7 +26,8 @@ from factcheck.api.limits import declared_length
 from factcheck.api.schemas import article_resource, submitted
 from factcheck.cli import app as cli_app
 from factcheck.config import ApiConfig, Settings
-from factcheck.store import Store, StoreError, StoreUnavailable
+from factcheck.models import Article, ArticleResult, ArticleStatus
+from factcheck.store import Store, StoreError, StoreIntegrityError, StoreUnavailable
 
 _IMPLEMENTS_PORT: type[Store] = DownStore  # Pyright strict fails this file if DownStore drifts from the port
 
@@ -406,3 +407,177 @@ async def test_a_bug_is_logged_as_500_and_still_answered_500() -> None:
     assert response.status_code == 500
     lines = [e for e in logs if e["event"] == "api.request"]
     assert [(e["route"], e["status_code"], e["article_id"]) for e in lines] == [("/articles/{article_id}", 500, AID)]
+
+
+# --- Paths a working database rarely takes (AC-9, AC-12, AC-14, AC-15, AC-17) ---
+
+
+class ScriptedStore(DownStore):
+    """A stub answering only the calls a test scripts; every other method raises `StoreError`."""
+
+    def __init__(
+        self,
+        *,
+        create: tuple[Article, bool] | Exception | None = None,
+        requeued: bool = False,
+        current: Article | None = None,
+        stored: ArticleResult | None = None,
+    ) -> None:
+        super().__init__(StoreError("not scripted"))
+        self.create = create
+        self.requeued = requeued
+        self.current = current
+        self.stored = stored
+        self.closed = 0
+
+    async def create_article(self, body: str, *, k: int) -> tuple[Article, bool]:
+        if isinstance(self.create, Exception):
+            raise self.create
+        if self.create is None:
+            raise self.error
+        return self.create
+
+    async def requeue_failed(self, article_id: str) -> bool:
+        return self.requeued
+
+    async def get_article(self, article_id: str) -> Article | None:
+        return self.current
+
+    async def get_result(self, article_id: str) -> ArticleResult | None:
+        return self.stored
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+async def test_a_database_refusal_of_the_text_is_422_and_logged() -> None:
+    # covers: AC-9 (the StoreIntegrityError backstop in POST /articles)
+    store = ScriptedStore(create=StoreIntegrityError("value too long", constraint="ck_articles_body"))
+    async for client in _client(store):
+        with capture_logs() as logs:
+            response = await client.post("/articles", json={"body": BODY})
+        assert response.status_code == 422
+        assert response.json() == {"detail": "the database refused the article text"}
+        refused = [e for e in logs if e["event"] == "api.article_refused"]
+        assert [(e["error_type"], e["constraint"]) for e in refused] == [("StoreIntegrityError", "ck_articles_body")]
+
+
+async def test_a_submit_whose_read_back_finds_nothing_is_500() -> None:
+    # covers: AC-7 (articles are never deleted, so a missing read back is a bug, not a 404)
+    async for client in _client(ScriptedStore(create=(article(), True), stored=None)):
+        response = await client.post("/articles", json={"body": BODY})
+        assert response.status_code == 500
+        assert response.json() == {"detail": "internal error"}
+
+
+@pytest.mark.parametrize("status", ["queued", "extracting", "verifying", "synthesising", "done"])
+async def test_retry_of_an_article_that_is_not_failed_is_409_naming_its_status(status: ArticleStatus) -> None:
+    # covers: AC-12
+    async for client in _client(ScriptedStore(requeued=False, current=article(status))):
+        response = await client.post(f"/articles/{AID}/retry")
+        assert response.status_code == 409
+        assert response.json() == {"detail": f"article {AID} is {status}, not failed"}
+
+
+async def test_retry_whose_status_read_finds_nothing_is_404() -> None:
+    # covers: AC-12
+    async for client in _client(ScriptedStore(requeued=False, current=None)):
+        response = await client.post(f"/articles/{AID}/retry")
+        assert response.status_code == 404
+        assert response.json() == {"detail": f"no article with id {AID}"}
+
+
+async def test_retry_whose_read_back_finds_nothing_is_500() -> None:
+    # covers: AC-12
+    async for client in _client(ScriptedStore(requeued=True, stored=None)):
+        response = await client.post(f"/articles/{AID}/retry")
+        assert response.status_code == 500
+        assert response.json() == {"detail": "internal error"}
+
+
+async def test_a_successful_retry_returns_the_requeued_article() -> None:
+    # covers: AC-12
+    async for client in _client(ScriptedStore(requeued=True, stored=result(article("queued", attempts=0)))):
+        response = await client.post(f"/articles/{AID}/retry")
+        assert response.status_code == 202
+        assert (response.json()["status"], response.json()["attempts"], response.json()["error"]) == ("queued", 0, None)
+
+
+@pytest.mark.parametrize(
+    ("error", "level", "status"),
+    [(StoreUnavailable("connection refused at db:5432"), "warning", 503), (StoreError("disk full"), "error", 500)],
+)
+async def test_a_store_error_logs_its_type_and_message(error: StoreError, level: str, status: int) -> None:
+    # covers: AC-17 (the message goes to the log, never to the response)
+    async for client in _client(DownStore(error)):
+        with capture_logs() as logs:
+            response = await client.get(f"/articles/{AID}")
+        assert response.status_code == status
+        lines = [e for e in logs if e["event"] == "api.store_error"]
+        assert [(e["log_level"], e["error_type"], e["error"]) for e in lines] == [
+            (level, type(error).__name__, str(error))
+        ]
+
+
+async def test_the_lifespan_logs_api_started_and_closes_the_store() -> None:
+    # covers: AC-15 (the lifespan also passes through both middlewares untouched)
+    store = ScriptedStore()
+    settings = Settings(_env_file=None, api=ApiConfig(host="127.0.0.1", port=8123))  # pyright: ignore[reportCallIssue]  -- real init args
+    app = create_app(store=store, settings=settings)
+    with capture_logs() as logs:
+        async with app.router.lifespan_context(app):
+            assert store.closed == 0
+    assert store.closed == 1
+    started = [e for e in logs if e["event"] == "api.started"]
+    assert [(e["host"], e["port"]) for e in started] == [("127.0.0.1", 8123)]
+
+
+def test_serve_runs_uvicorn_with_the_flags_and_closes_the_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    # covers: AC-15 (flags override settings, uvicorn logs nothing of its own, the store is closed after)
+    import uvicorn
+
+    store = ScriptedStore()
+    seen: list[uvicorn.Config] = []
+
+    async def connect(settings: Settings) -> ScriptedStore:
+        return store
+
+    async def serve(self: uvicorn.Server) -> None:
+        seen.append(self.config)
+
+    monkeypatch.setenv("FACTCHECK_DATABASE_URL", "postgresql+psycopg://u:p@127.0.0.1:1/db")
+    monkeypatch.setenv("FACTCHECK_API__PORT", "9000")
+    monkeypatch.setattr("factcheck.cli.PostgresStore.connect", connect)
+    monkeypatch.setattr(uvicorn.Server, "serve", serve)
+    result_ = runner.invoke(cli_app, ["serve", "--host", "0.0.0.0", "--port", "8124"])
+    assert result_.exit_code == 0, result_.output
+    (config,) = seen
+    assert (config.host, config.port, config.log_config, config.access_log, config.lifespan) == (
+        "0.0.0.0",
+        8124,
+        None,
+        False,
+        "on",
+    )
+    assert store.closed == 1
+
+
+def test_serve_takes_host_and_port_from_settings_without_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    # covers: AC-2, AC-15
+    import uvicorn
+
+    seen: list[uvicorn.Config] = []
+
+    async def connect(settings: Settings) -> ScriptedStore:
+        return ScriptedStore()
+
+    async def serve(self: uvicorn.Server) -> None:
+        seen.append(self.config)
+
+    monkeypatch.setenv("FACTCHECK_DATABASE_URL", "postgresql+psycopg://u:p@127.0.0.1:1/db")
+    monkeypatch.setenv("FACTCHECK_API__PORT", "9000")
+    monkeypatch.setattr("factcheck.cli.PostgresStore.connect", connect)
+    monkeypatch.setattr(uvicorn.Server, "serve", serve)
+    result_ = runner.invoke(cli_app, ["serve"])
+    assert result_.exit_code == 0, result_.output
+    assert [(c.host, c.port) for c in seen] == [("127.0.0.1", 9000)]
