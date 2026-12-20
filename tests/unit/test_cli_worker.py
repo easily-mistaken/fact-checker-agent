@@ -213,6 +213,17 @@ def test_submit_refuses_an_article_over_the_limit(
     assert env.connects == 0
 
 
+def test_submit_refuses_an_article_with_a_nul_character(env: type[FakeStore], tmp_path: Path) -> None:
+    # The store refuses NUL with a ValueError (a caller bug), so submit must check first and exit 2 cleanly.
+    path = tmp_path / "nul.md"
+    path.write_text("Paris is the capital of France.\x00 It has the Eiffel Tower.", encoding="utf-8")
+    result = runner.invoke(cli.app, ["submit", str(path)])
+    assert result.exit_code == 2
+    assert "the article contains a NUL character" in result.stderr
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert env.connects == 0
+
+
 def test_submit_needs_a_database_url(env: type[FakeStore], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FACTCHECK_DATABASE_URL")
     path = tmp_path / "a.md"
