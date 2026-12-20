@@ -182,11 +182,11 @@ One shared policy for every LLM call: semaphore sized from the provider's RPM an
 **Done when:** a burst of 20 articles completes without exceeding the configured limit, and 429s, timeouts, and bad JSON each recover or fail cleanly as the brief's failure table says.
 spec [0011](../specs/0011-rate-limit-retry-policy/index.md) · code in [src/factcheck/llm/](../../src/factcheck/llm/)
 - [x] Design it (spec): `/architect rate limit & retry policy`
-- [ ] Build it: `/develop rate limit & retry policy`
-  - [ ] Retry slice: contract and config, `retry_delay`, `RetryingLLMClient`, SDK retries off, quota abort, import boundary (AC-1 to AC-6, AC-18)
-  - [ ] Step cleanup and data: one call per vote, synth and judge drop bad output branches, `0003_vote_attempts` migration (AC-11 to AC-14)
-  - [ ] Limits slice: per model FIFO sliding window limiter, cooldown, uncharged 429s, virtual time on the fake (AC-6 to AC-10)
-  - [ ] Logs and proof: `llm.*` events, 20 article burst and failure tests on virtual time (AC-15 to AC-17)
+- [x] Build it: `/develop rate limit & retry policy`
+  - [x] Retry slice: contract and config, `retry_delay`, `RetryingLLMClient`, SDK retries off, quota abort, import boundary (AC-1 to AC-6, AC-18)
+  - [x] Step cleanup and data: one call per vote, synth and judge drop bad output branches, `0003_vote_attempts` migration (AC-11 to AC-14)
+  - [x] Limits slice: per model FIFO sliding window limiter, cooldown, uncharged 429s, virtual time on the fake (AC-6 to AC-10)
+  - [x] Logs and proof: `llm.*` events, 20 article burst and failure tests on virtual time (AC-15 to AC-17)
 - [ ] Verify it: `/check verify rate limit & retry policy`
 - [ ] Test it: `/test rate limit & retry policy`
 
