@@ -1,8 +1,9 @@
 """The eval judge (spec 0006, AC-4 and AC-5): one `judge@v1` call maps each extracted claim to labels.
 
 The judge only says which labelled claim an extracted claim states. Its answer is checked strictly against the
-item and is never repaired: an invalid answer (or `LLMBadOutput`) gets one retry with the problems fed back,
-and a second rejection raises `JudgeInvalid`. Every other `LLMError` propagates unchanged.
+item and is never repaired: an invalid answer gets one retry with the problems fed back, and a second rejection
+raises `JudgeInvalid`. Malformed output is retried by the client (spec 0011); any `LLMError` that outlives the
+client's retries propagates unchanged.
 """
 
 import time
@@ -14,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from factcheck.config import Settings
 from factcheck.evals.datasets import Item
-from factcheck.llm.client import LLMBadOutput, LLMClient, LLMError, LLMResult, Message
+from factcheck.llm.client import LLMClient, LLMResult, Message
 from factcheck.models import ExtractionResult
 from factcheck.prompts.registry import render
 
@@ -127,8 +128,7 @@ def feedback_message(problems: list[str]) -> Message:
 async def judge_item(item: Item, extraction: ExtractionResult, *, client: LLMClient, settings: Settings) -> JudgeRecord:
     """Map the item's extracted claims (at least one) to its labels with up to two `judge@v1` calls.
 
-    Raises `PromptError` before any call, `JudgeInvalid` after two rejected answers, and any `LLMError` other
-    than `LLMBadOutput` unchanged.
+    Raises `PromptError` before any call, `JudgeInvalid` after two rejected answers, and any `LLMError` unchanged.
     """
     if not extraction.claims:
         raise ValueError("the judge needs at least one extracted claim")
@@ -143,36 +143,30 @@ async def judge_item(item: Item, extraction: ExtractionResult, *, client: LLMCli
         problems: list[str] = []
         for attempt in _ATTEMPTS:
             sent = messages if attempt == 1 else [*messages, feedback_message(problems)]
-            try:
-                result: LLMResult[JudgeAnswer] = await client.complete(
-                    prompt_id=prompt_id,
-                    messages=sent,
-                    schema=JudgeAnswer,
-                    model=cfg.model,
-                    reasoning_effort=cfg.effort,
-                    max_output_tokens=cfg.max_output_tokens,
+            result: LLMResult[JudgeAnswer] = await client.complete(
+                prompt_id=prompt_id,
+                messages=sent,
+                schema=JudgeAnswer,
+                model=cfg.model,
+                reasoning_effort=cfg.effort,
+                max_output_tokens=cfg.max_output_tokens,
+            )
+            tokens_in += result.tokens_in
+            tokens_out += result.tokens_out
+            problems = answer_problems(
+                result.parsed, extracted=len(extraction.claims), keys=keys, traps=len(item.traps)
+            )
+            if not problems:
+                return JudgeRecord(
+                    prompt_id=result.prompt_id,
+                    model=result.model,
+                    attempts=attempt,
+                    tokens_in=tokens_in,
+                    tokens_out=tokens_out,
+                    latency_ms=round((time.perf_counter() - started) * 1000),
+                    raw_response=result.raw_response,
+                    answer=result.parsed,
                 )
-            except LLMBadOutput as exc:
-                problems = [f"the output was not valid for the schema: {exc}"]
-            except LLMError:
-                raise
-            else:
-                tokens_in += result.tokens_in
-                tokens_out += result.tokens_out
-                problems = answer_problems(
-                    result.parsed, extracted=len(extraction.claims), keys=keys, traps=len(item.traps)
-                )
-                if not problems:
-                    return JudgeRecord(
-                        prompt_id=result.prompt_id,
-                        model=result.model,
-                        attempts=attempt,
-                        tokens_in=tokens_in,
-                        tokens_out=tokens_out,
-                        latency_ms=round((time.perf_counter() - started) * 1000),
-                        raw_response=result.raw_response,
-                        answer=result.parsed,
-                    )
             if attempt < _ATTEMPTS[-1]:
                 log.info("evals.judge_retry", problem_count=len(problems))
         raise JudgeInvalid(problems)

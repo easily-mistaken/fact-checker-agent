@@ -432,8 +432,7 @@ def print_synth_error(error: SynthError) -> None:
     if isinstance(error, SummaryCheckError):
         err.print(Text(f"No summary: {error}."), style="red")
         for n, attempt in enumerate(error.attempts, start=1):
-            why = attempt.error_type or "; ".join(attempt.problems)
-            err.print(Text(f"attempt {n}: {why}"))
+            err.print(Text(f"attempt {n}: {'; '.join(attempt.problems)}"))
         return
     err.print(Text(f"No summary: {type(error).__name__}: {error}"), style="red")
     if isinstance(error, LLMIncomplete):

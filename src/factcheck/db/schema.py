@@ -193,7 +193,7 @@ votes = Table(
     CheckConstraint(
         "self_confidence IS NULL OR (self_confidence >= 0 AND self_confidence <= 1)", name="self_confidence"
     ),
-    CheckConstraint("attempts IN (1, 2)", name="attempts"),
+    CheckConstraint("attempts >= 1", name="attempts"),
     CheckConstraint(USAGE_CHECK, name="usage"),
     CheckConstraint(
         "(status = 'ok' AND verdict IS NOT NULL AND self_confidence IS NOT NULL AND reasoning IS NOT NULL"

@@ -1,4 +1,4 @@
-"""Migrations against real Postgres: upgrade, current, no drift, downgrade (spec 0007, spec 0008 AC-3)."""
+"""Migrations against real Postgres: upgrade, current, no drift, downgrade (specs 0007, 0008 AC-3, 0011 AC-14)."""
 
 import hashlib
 from pathlib import Path
@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from alembic import command
 from sqlalchemy import Engine, inspect, text
+from sqlalchemy.exc import IntegrityError
+from test_constraints import BASE, insert
 from typer.testing import CliRunner
 
 from factcheck.cli import app
@@ -22,13 +24,14 @@ LEASE_CHECKS = {
     "ck_articles_lease_terminal",
     "ck_articles_lease_owner",
 }
+HEAD = "0003"
 runner = CliRunner()
 
 
-def test_upgrade_twice_is_a_no_op_and_current_is_0002(migrated: str) -> None:
+def test_upgrade_twice_is_a_no_op_and_current_is_the_head(migrated: str) -> None:
     upgrade(migrated)
     upgrade(migrated)
-    assert current_revision(migrated) == "0002"
+    assert current_revision(migrated) == HEAD
 
 
 def test_no_drift_between_the_schema_and_the_migration(migrated: str) -> None:
@@ -49,7 +52,7 @@ def test_cli_upgrade_and_current(migrated: str, monkeypatch: pytest.MonkeyPatch,
     second = runner.invoke(app, ["db", "upgrade"])
     current = runner.invoke(app, ["db", "current"])
     assert (first.exit_code, second.exit_code, current.exit_code) == (0, 0, 0)
-    assert current.output.strip() == "0002"
+    assert current.output.strip() == HEAD
 
 
 def test_downgrade_drops_the_schema_and_upgrade_restores_it(migrated: str, raw: Engine) -> None:
@@ -61,7 +64,7 @@ def test_downgrade_drops_the_schema_and_upgrade_restores_it(migrated: str, raw: 
     finally:
         upgrade(migrated)
     assert set(inspect(raw).get_table_names()) >= TABLES
-    assert current_revision(migrated) == "0002"
+    assert current_revision(migrated) == HEAD
 
 
 def test_0002_adds_the_lease_columns_checks_and_indexes(migrated: str, raw: Engine) -> None:
@@ -106,3 +109,31 @@ def test_0002_moves_rows_stranded_in_a_running_state_to_queued(
     assert (row.lease_token, row.lease_owner, row.lease_expires_at) == (None, None, None)
     assert row.available_at is not None
     assert row.since_update.total_seconds() < 60, "updated_at moves to the migration time"
+
+
+def _insert_vote(raw: Engine, attempts: int) -> None:
+    with raw.begin() as conn:
+        for table in ("articles", "extractions", "claims"):
+            insert(conn, table, BASE[table])
+        insert(conn, "votes", BASE["votes"] | {"attempts": attempts})
+
+
+def _vote_attempts(raw: Engine) -> int:
+    with raw.connect() as conn:
+        return conn.execute(text("SELECT attempts FROM votes")).scalar_one()
+
+
+def test_0003_widens_vote_attempts_and_its_downgrade_caps_them(migrated: str, raw: Engine, clean: None) -> None:
+    """covers: spec 0011 AC-14 (attempts >= 1 after 0003; the downgrade caps at 2 and restores IN (1, 2))."""
+    _insert_vote(raw, 4)
+    assert _vote_attempts(raw) == 4
+    config = alembic_config(migrated)
+    try:
+        command.downgrade(config, "0002")
+        assert _vote_attempts(raw) == 2
+        with pytest.raises(IntegrityError, match="ck_votes_attempts"), raw.begin() as conn:
+            conn.execute(text("UPDATE votes SET attempts = 3"))
+    finally:
+        upgrade(migrated)
+    with pytest.raises(IntegrityError, match="ck_votes_attempts"), raw.begin() as conn:
+        conn.execute(text("UPDATE votes SET attempts = 0"))

@@ -18,7 +18,7 @@ from factcheck.llm.client import (
     LLMServerError,
     LLMTimeout,
 )
-from factcheck.llm.fake import FakeCall, FakeLLMClient, Outcome
+from factcheck.llm.fake import FakeCall, FakeLLMClient, Outcome, fake_result
 from factcheck.models import Claim, VerifyAnswer
 from factcheck.pipeline.verify import verify_claims
 from factcheck.prompts.registry import PromptError
@@ -65,42 +65,32 @@ async def test_votes_respect_the_client_semaphore_and_all_complete() -> None:
     assert sum(len(v.votes) for v in result.verdicts) == 9
 
 
-async def test_bad_output_then_success_is_an_ok_vote_after_two_attempts() -> None:
-    def slow(call: FakeCall) -> float:
-        return 0.02
-
-    fake = FakeLLMClient(
-        {PROMPT: per_claim_responder({"Claim number 0.": [LLMBadOutput("not json"), answer()]}, default=answer())},
-        delay_s=slow,
-    )
-    with capture_logs() as logs:
-        result = await verify_claims(AID, [claim(0)], client=fake, settings=make(votes_k=1))
+async def test_a_vote_makes_one_call_and_takes_attempts_from_the_result() -> None:
+    # covers: spec 0011 AC-11 (the client's retries are counted on the result)
+    parsed = VerifyAnswer(verdict="SUPPORTED", confidence=0.9, reasoning="Because.")
+    retried = fake_result(parsed, prompt_id=PROMPT).model_copy(update={"attempts": 3})
+    fake = FakeLLMClient({PROMPT: [retried]})
+    result = await verify_claims(AID, [claim(0)], client=fake, settings=make(votes_k=1))
     (vote,) = result.verdicts[0].votes
-    assert (vote.status, vote.attempts) == ("ok", 2)
-    assert vote.latency_ms >= 30  # covers both attempts, not only the last
-    assert any(e["event"] == "verify.bad_output_retry" for e in logs)
+    assert (vote.status, vote.attempts) == ("ok", 3)
+    assert len(fake.calls) == 1
 
 
 @pytest.mark.parametrize(
-    ("second", "error_type"),
-    [(LLMBadOutput("still bad", raw_response="{oops"), "LLMBadOutput"), (LLMTimeout("slow"), "LLMTimeout")],
+    "error",
+    [LLMBadOutput("still bad", raw_response="{oops", attempts=2), LLMTimeout("slow", attempts=4)],
+    ids=lambda e: type(e).__name__,
 )
-async def test_bad_output_then_another_failure_is_failed_after_two_attempts(second: LLMError, error_type: str) -> None:
-    fake = FakeLLMClient({PROMPT: per_claim_responder({"Claim number 0.": [LLMBadOutput("first"), second]})})
+async def test_a_failed_vote_takes_attempts_from_the_error(error: LLMError) -> None:
+    # covers: spec 0011 AC-11 (no retry in verify; the error that outlived the client's retries fails the vote)
+    fake = FakeLLMClient({PROMPT: [error]})
     result = await verify_claims(AID, [claim(0)], client=fake, settings=make(votes_k=1))
     (vote,) = result.verdicts[0].votes
-    assert (vote.status, vote.attempts, vote.error_type) == ("failed", 2, error_type)
-    assert vote.error == str(second)
-    assert vote.raw_response == second.raw_response
+    assert (vote.status, vote.attempts, vote.error_type) == ("failed", error.attempts, type(error).__name__)
+    assert vote.error == str(error)
+    assert vote.raw_response == error.raw_response
     assert result.verdicts[0].status == "failed"
-
-
-async def test_bad_output_then_request_error_aborts() -> None:
-    fake = FakeLLMClient(
-        {PROMPT: per_claim_responder({"Claim number 0.": [LLMBadOutput("x"), LLMRequestError("bad key")]})}
-    )
-    with pytest.raises(LLMRequestError):
-        await verify_claims(AID, [claim(0)], client=fake, settings=make(votes_k=1))
+    assert len(fake.calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -111,6 +101,7 @@ async def test_bad_output_then_request_error_aborts() -> None:
         LLMServerError("500"),
         LLMRefused("refused"),
         LLMIncomplete("cap"),
+        LLMBadOutput("not json"),
         LLMError("an LLMError subclass the code does not name"),
     ],
 )

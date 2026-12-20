@@ -124,7 +124,8 @@ class Vote(BaseModel):
     self_confidence: float | None = Field(default=None, ge=0, le=1)
     """The model's own number, clamped to [0, 1]. A secondary signal; confidence comes from agreement."""
     reasoning: str | None = None
-    attempts: Literal[1, 2] = 1
+    attempts: PositiveInt = 1
+    """Requests the call sent, counting the last one (spec 0011): 1 up to `2 * FACTCHECK_LLM__MAX_ATTEMPTS`."""
     error_type: str | None = None
     error: str | None = None
     prompt_id: str

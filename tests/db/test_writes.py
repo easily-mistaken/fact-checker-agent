@@ -204,6 +204,22 @@ async def test_votes_on_a_verified_claim_are_refused(store: PostgresStore) -> No
     assert not await store.save_vote(ok_vote(claim_id, 0, "refuted"))
 
 
+async def test_a_vote_stores_every_request_its_call_sent(store: PostgresStore) -> None:
+    """covers: spec 0011 AC-14 (attempts above 2 round trip through save_vote and get_result)."""
+    ext = await stored(store)
+    claim_id = ext.claims[0].id
+    votes = [ok_vote(claim_id, 0).model_copy(update={"attempts": 4})]
+    votes += [failed_vote(claim_id, 1).model_copy(update={"attempts": 8}), ok_vote(claim_id, 2)]
+    for v in votes:
+        assert await store.save_vote(v)
+    [owed] = await store.untallied_claims(ext.article_id)
+    assert [v.attempts for v in owed.votes] == [4, 8, 1]
+    assert await store.save_claim_tally(tallied(claim_id, votes))
+    result = await store.get_result(ext.article_id)
+    assert result is not None
+    assert [v.attempts for v in result.verdicts[0].votes] == [4, 8, 1]
+
+
 # Tallies (AC-15)
 
 

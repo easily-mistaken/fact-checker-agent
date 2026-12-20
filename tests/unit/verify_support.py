@@ -7,7 +7,7 @@ on scheduling. Scenarios aimed at one claim or one vote use `per_claim_responder
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any
 
 from factcheck.config import Settings
 from factcheck.llm.fake import FakeCall, Outcome, Responder, fake_result
@@ -53,7 +53,7 @@ def ok_vote(sample_idx: int, verdict: Verdict, *, claim_id: str = "claim-0", rea
     )
 
 
-def failed_vote(sample_idx: int, *, claim_id: str = "claim-0", attempts: Literal[1, 2] = 1) -> Vote:
+def failed_vote(sample_idx: int, *, claim_id: str = "claim-0", attempts: int = 1) -> Vote:
     return Vote(
         claim_id=claim_id,
         sample_idx=sample_idx,
