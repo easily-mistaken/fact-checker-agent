@@ -649,6 +649,9 @@ def submit(
     except ArticleInputError as exc:
         err.print(Text(str(exc)), style="red")
         raise typer.Exit(2) from exc
+    if "\x00" in body:  # create_article refuses NUL with a ValueError, so check first (as the API does)
+        err.print(Text("the article contains a NUL character"), style="red")
+        raise typer.Exit(2)
     database_url_or_exit()
 
     async def go() -> tuple[Article, bool, bool]:
@@ -668,7 +671,7 @@ def submit(
     except ConfigError as exc:
         err.print(Text(str(exc)), style="red")
         raise typer.Exit(2) from exc
-    except StoreIntegrityError as exc:  # the database refused the text itself (e.g. a NUL character)
+    except StoreIntegrityError as exc:  # the database refused the text itself, past the checks above
         err.print(Text(f"{type(exc).__name__}: {exc}"), style="red")
         raise typer.Exit(2) from exc
     except StoreError as exc:
