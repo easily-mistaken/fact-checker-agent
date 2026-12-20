@@ -218,7 +218,6 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Judge check set**: about 6 hand checked match maps (both `compound` items included) and a mode that scores `judge@vN` against them, so the judge's own error rate is known · from spec 0006
 - **Eval refinements**: `evals run --repeat N` (mean, min/max) once baselines show run to run noise; a span agreement metric (extracted span vs gold span); `evals prune --keep N` for old run records · from spec 0006
 - **API auth, CORS, and rate limiting**: needed before the Release 5 UI or any exposure beyond localhost; the API ships with none, bound to 127.0.0.1 · needs a decision · from spec 0010
-- **`submit` NUL character bug**: `factcheck submit` likely crashes on a NUL character (`create_article` raises `ValueError`, which `submit` does not catch); confirm and fix with `/debug` · from spec 0010
 
 ## Legend
 
