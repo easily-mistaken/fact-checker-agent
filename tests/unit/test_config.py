@@ -2,9 +2,13 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
+from structlog.testing import capture_logs
 
 from factcheck.config import ConfigError, Settings
 from factcheck.llm import build_llm_client
+from factcheck.llm.openai_client import OpenAILLMClient
+from factcheck.llm.retry import RetryingLLMClient
 
 
 def make(**kwargs: object) -> Settings:
@@ -18,7 +22,14 @@ def test_defaults_match_spec() -> None:
     assert (s.verify.model, s.verify.effort, s.verify.max_output_tokens) == ("gpt-6-luna", "none", 1000)
     assert (s.synth.model, s.synth.effort, s.synth.max_output_tokens) == ("gpt-6.1-terra", "none", 1000)
     assert s.votes_k == 3
-    assert (s.llm.max_in_flight, s.llm.timeout_s, s.llm.sdk_max_retries) == (16, 60.0, 2)
+    assert (s.llm.max_in_flight, s.llm.timeout_s, s.llm.rpm, s.llm.tpm) == (16, 60.0, 500, 200_000)
+    assert (s.llm.max_attempts, s.llm.backoff_base_s, s.llm.backoff_max_s, s.llm.max_retry_after_s) == (
+        4,
+        1.0,
+        20.0,
+        60.0,
+    )
+    assert s.llm.model_limits == {}
     assert s.allow_unlocked_prompts is False
     assert s.openai_api_key is None
 
@@ -80,15 +91,67 @@ def test_build_llm_client_needs_a_key() -> None:
         build_llm_client(make())
 
 
-# Reads the adapter's private fields on purpose: the settings have no other observable effect offline.
-async def test_build_llm_client_uses_llm_settings() -> None:
-    client = build_llm_client(make(OPENAI_API_KEY="sk-test", llm={"max_in_flight": 3, "timeout_s": 5}))
+# Reads the adapter's private SDK client on purpose: the settings have no other observable effect offline.
+async def test_build_llm_client_wraps_the_adapter_in_the_retry_policy() -> None:
+    with capture_logs() as logs:
+        client = build_llm_client(make(OPENAI_API_KEY="sk-test", llm={"max_in_flight": 3, "timeout_s": 5}))
     try:
-        assert client._client.timeout == 5  # pyright: ignore[reportPrivateUsage]
-        assert client._client.max_retries == 2  # pyright: ignore[reportPrivateUsage]
-        assert client._semaphore._value == 3  # pyright: ignore[reportPrivateUsage]
+        assert isinstance(client, RetryingLLMClient)
+        assert isinstance(client.inner, OpenAILLMClient)
+        sdk = client.inner._client  # pyright: ignore[reportPrivateUsage]
+        assert sdk.timeout == 5
+        assert sdk.max_retries == 0
+        assert client.limiter.max_in_flight == 3
     finally:
         await client.aclose()
+    limits = [e for e in logs if e["event"] == "llm.limits"]
+    assert len(limits) == 1
+    assert limits[0]["max_in_flight"] == 3
+    assert (limits[0]["rpm"], limits[0]["tpm"]) == (500, 200_000)
+
+
+ENV_EXAMPLE_MODEL_LIMITS = '{"gpt-6-luna": {"rpm": 5000, "tpm": 2000000}}'
+
+
+def test_env_example_model_limits_json_parses(monkeypatch: pytest.MonkeyPatch) -> None:
+    line = next(x for x in Path(".env.example").read_text().splitlines() if "FACTCHECK_LLM__MODEL_LIMITS=" in x)
+    assert line.split("=", 1)[1] == f"'{ENV_EXAMPLE_MODEL_LIMITS}'"
+    monkeypatch.setenv("FACTCHECK_LLM__MODEL_LIMITS", ENV_EXAMPLE_MODEL_LIMITS)
+    s = make()
+    assert s.llm.limits_for("gpt-6-luna") == (5000, 2_000_000)
+    assert s.llm.limits_for("other") == (500, 200_000)
+
+
+def test_model_limits_fall_back_per_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FACTCHECK_LLM__MODEL_LIMITS", '{"m": {"rpm": 7}}')
+    monkeypatch.setenv("FACTCHECK_LLM__TPM", "9000")
+    assert make().llm.limits_for("m") == (7, 9000)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ['{"gpt-6-luna": {"rpm": 5000', '{"m": {"rpm": 0}}', '{"m": {"tpm": -1}}', '["m"]'],
+)
+def test_bad_model_limits_are_refused(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("FACTCHECK_LLM__MODEL_LIMITS", value)
+    with pytest.raises((ValidationError, SettingsError)):
+        make()
+
+
+def test_backoff_base_above_max_is_refused() -> None:
+    with pytest.raises(ValidationError, match=r"FACTCHECK_LLM__BACKOFF_BASE_S.*FACTCHECK_LLM__BACKOFF_MAX_S"):
+        make(llm={"backoff_base_s": 30, "backoff_max_s": 20})
+
+
+@pytest.mark.parametrize("field", [{"max_attempts": 11}, {"max_attempts": 0}, {"rpm": 0}, {"tpm": 0}])
+def test_bad_llm_limits_are_refused(field: dict[str, int]) -> None:
+    with pytest.raises(ValidationError):
+        make(llm=field)
+
+
+def test_stale_sdk_max_retries_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FACTCHECK_LLM__SDK_MAX_RETRIES", "2")
+    assert not hasattr(make().llm, "sdk_max_retries")
 
 
 def test_extract_input_and_span_defaults_match_spec() -> None:

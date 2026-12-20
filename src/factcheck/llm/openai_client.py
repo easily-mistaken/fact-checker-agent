@@ -1,13 +1,13 @@
 """OpenAI adapter over the Responses API with strict Structured Outputs.
 
-One request per call. Retries are the SDK's own (`sdk_max_retries`) until feature #12 owns them.
+One request per call and no retries: the SDK is built with `max_retries=0`, and `RetryingLLMClient` (spec 0011)
+owns every retry, the rate limits, and the in flight cap.
 The schema is sent with `text_format`; parsing is done here (`parse_as=None`) so a truncated
 answer raises `LLMIncomplete` rather than being misreported as `LLMBadOutput`.
 """
 
-import asyncio
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 import openai
 import structlog
@@ -17,6 +17,7 @@ from factcheck.config import Effort
 from factcheck.llm.client import (
     LLMBadOutput,
     LLMIncomplete,
+    LLMQuotaExceeded,
     LLMRateLimited,
     LLMRefused,
     LLMRequestError,
@@ -29,10 +30,17 @@ from factcheck.llm.client import (
 log = structlog.get_logger(__name__)
 
 
+class _ErrorContext(TypedDict, total=False):
+    """The keyword fields every `LLMError` this adapter raises carries."""
+
+    prompt_id: str
+    model: str
+    raw_response: str
+
+
 class OpenAILLMClient:
-    def __init__(self, client: openai.AsyncOpenAI, semaphore: asyncio.Semaphore) -> None:
+    def __init__(self, client: openai.AsyncOpenAI) -> None:
         self._client = client
-        self._semaphore = semaphore
 
     async def aclose(self) -> None:
         await self._client.close()
@@ -63,17 +71,16 @@ class OpenAILLMClient:
         if seed is not None:
             request["extra_body"] = {"seed": seed}
 
-        ids = {"prompt_id": prompt_id, "model": model}
+        ids: _ErrorContext = {"prompt_id": prompt_id, "model": model}
         with structlog.contextvars.bound_contextvars(**ids):
-            async with self._semaphore:
-                started = time.perf_counter()
-                try:
-                    response = await self._client.responses.parse(**request)
-                except openai.APIError as exc:
-                    err = _map_api_error(exc, ids)
-                    log.warning("llm.call_failed", error=type(err).__name__, detail=str(err))
-                    raise err from exc
-                latency_ms = round((time.perf_counter() - started) * 1000)
+            started = time.perf_counter()
+            try:
+                response = await self._client.responses.parse(**request)
+            except openai.APIError as exc:
+                err = _map_api_error(exc, ids)
+                log.warning("llm.call_failed", error=type(err).__name__, detail=str(err))
+                raise err from exc
+            latency_ms = round((time.perf_counter() - started) * 1000)
 
             try:
                 result = _to_result(response, schema, prompt_id=prompt_id, requested_model=model, latency_ms=latency_ms)
@@ -109,9 +116,25 @@ def _is_blocked_output(body: object) -> bool:
             return False
 
 
-def _map_api_error(exc: openai.APIError, ids: dict[str, str]) -> Exception:
+_QUOTA_CODE = "insufficient_quota"
+"""Error body `code` of a 429 that means the key is out of credit, not over a rate limit."""
+
+
+def _is_quota_exceeded(body: object) -> bool:
+    """True only for a 429 body whose `code` says the quota or billing limit is used up."""
+    match body:
+        case {"code": str(code)}:
+            return code == _QUOTA_CODE
+        case _:
+            return False
+
+
+def _map_api_error(exc: openai.APIError, ids: _ErrorContext) -> Exception:
     msg = f"{type(exc).__name__}: {exc}"
     match exc:
+        case openai.RateLimitError() if _is_quota_exceeded(exc.body):
+            # Out of credit: retrying cannot help, so it is a request error that stops the run.
+            return LLMQuotaExceeded(msg, **ids)
         case openai.RateLimitError():
             return LLMRateLimited(msg, retry_after=_retry_after(exc), **ids)
         case openai.APITimeoutError():
@@ -149,7 +172,7 @@ def _to_result[T: BaseModel](
 ) -> LLMResult[T]:
     raw = response.model_dump_json()
     snapshot = response.model or requested_model
-    ctx = {"prompt_id": prompt_id, "model": snapshot, "raw_response": raw}
+    ctx: _ErrorContext = {"prompt_id": prompt_id, "model": snapshot, "raw_response": raw}
 
     if response.status == "incomplete":
         reason = getattr(response.incomplete_details, "reason", None)

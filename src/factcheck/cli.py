@@ -19,6 +19,7 @@ from typing import Any, NoReturn
 import structlog
 import typer
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -80,7 +81,8 @@ err = Console(stderr=True)
 def _settings() -> Settings:
     try:
         return get_settings()
-    except ValidationError as exc:
+    except (ValidationError, SettingsError) as exc:
+        # SettingsError: an env value that is not valid JSON, e.g. a malformed FACTCHECK_LLM__MODEL_LIMITS.
         err.print(f"[red]Invalid configuration:[/red]\n{exc}")
         raise typer.Exit(2) from exc
 

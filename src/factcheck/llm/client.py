@@ -5,7 +5,7 @@ The pipeline imports only this module from `factcheck.llm`. It never sees the Op
 
 from typing import Literal, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PositiveInt
 
 from factcheck.config import Effort
 
@@ -28,6 +28,8 @@ class LLMResult[T: BaseModel](BaseModel):
     latency_ms: int
     raw_response: str
     """`response.model_dump_json()`, stored on votes later."""
+    attempts: PositiveInt = 1
+    """Requests the call sent, counting the last one. Set by `RetryingLLMClient`; the adapter sends one."""
 
 
 class LLMClient(Protocol):
@@ -55,18 +57,30 @@ class LLMError(Exception):
         prompt_id: str | None = None,
         model: str | None = None,
         raw_response: str | None = None,
+        attempts: int = 1,
     ) -> None:
         super().__init__(message)
         self.prompt_id = prompt_id
         self.model = model
         self.raw_response = raw_response
+        self.attempts = attempts
+        """Requests the call sent before it gave up, counting the last one. Set by `RetryingLLMClient`."""
 
 
 class LLMRateLimited(LLMError):
     """HTTP 429. `retry_after` is in seconds when the provider sent it."""
 
-    def __init__(self, message: str, *, retry_after: float | None = None, **kwargs: str | None) -> None:
-        super().__init__(message, **kwargs)
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after: float | None = None,
+        prompt_id: str | None = None,
+        model: str | None = None,
+        raw_response: str | None = None,
+        attempts: int = 1,
+    ) -> None:
+        super().__init__(message, prompt_id=prompt_id, model=model, raw_response=raw_response, attempts=attempts)
         self.retry_after = retry_after
 
 
@@ -82,6 +96,13 @@ class LLMRequestError(LLMError):
     """The provider rejected the request (4xx other than 429): bad key, unknown model, unsupported parameter.
 
     Not transient: retrying the same request will fail the same way.
+    """
+
+
+class LLMQuotaExceeded(LLMRequestError):
+    """A 429 whose body says `insufficient_quota`: the key is out of credit or over its billing limit.
+
+    A request error, so it is never retried and it stops a run at once.
     """
 
 

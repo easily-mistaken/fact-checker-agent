@@ -124,3 +124,35 @@ def test_the_cli_does_not_load_fastapi_until_serve_runs() -> None:
     code = "import sys, factcheck.cli\nprint(','.join(m for m in ('fastapi', 'uvicorn') if m in sys.modules))\n"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == ""
+
+
+def test_llm_policy_modules_load_no_edge_library() -> None:
+    """`llm.retry` and `llm.limiter` are pure policy: no SDK, CLI, database, or HTTP library (spec 0011, AC-18).
+
+    typer and rich are blocked outright (structlog loads rich only when it is available); the rest must not load.
+    """
+    code = (
+        "import sys\n"
+        "sys.modules['typer'] = None\n"
+        "sys.modules['rich'] = None\n"
+        "import factcheck.llm.retry, factcheck.llm.limiter\n"
+        "edges = ('openai', 'sqlalchemy', 'fastapi')\n"
+        "print(','.join(m for m in edges if m in sys.modules))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == ""
+
+
+def test_pipeline_imports_only_the_llm_contract() -> None:
+    """`pipeline/` sees `llm.client` only, never the retry wrapper, the limiter, the adapter, or the fake."""
+    code = (
+        "import sys, pkgutil, importlib\n"
+        "import factcheck.pipeline\n"
+        "for m in pkgutil.iter_modules(factcheck.pipeline.__path__):\n"
+        "    importlib.import_module(f'factcheck.pipeline.{m.name}')\n"
+        "llm = sorted(m for m in sys.modules if m.startswith('factcheck.llm.'))\n"
+        "print(','.join(llm))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "factcheck.llm.client"

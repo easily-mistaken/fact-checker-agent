@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, Field, PositiveFloat, PositiveInt, SecretStr, model_validator
-from pydantic.types import NonNegativeInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 type Effort = Literal["none", "low", "medium", "high"]
@@ -77,10 +76,51 @@ class PingStep(StepConfig):
     max_output_tokens: PositiveInt = 200
 
 
+class ModelLimits(BaseModel):
+    """One model's limits for this process. A `None` falls back to the `LLMConfig` default."""
+
+    rpm: PositiveInt | None = None
+    tpm: PositiveInt | None = None
+
+
 class LLMConfig(BaseModel):
+    """The shared rate limit and retry policy for every LLM call (spec 0011)."""
+
     max_in_flight: PositiveInt = 16
+    """Requests in flight per process. Size it at least `rpm * typical latency in seconds / 60`, so the window,
+    not this cap, is what binds."""
     timeout_s: PositiveFloat = 60.0
-    sdk_max_retries: NonNegativeInt = 2
+    """Per request timeout."""
+    rpm: PositiveInt = 500
+    """Default requests per minute for any model, as this process's share of the API key's limit."""
+    tpm: PositiveInt = 200_000
+    """Default tokens per minute for any model, as this process's share of the API key's limit."""
+    model_limits: dict[str, ModelLimits] = {}
+    """Overrides keyed by the requested model string, set from env as JSON."""
+    max_attempts: PositiveInt = Field(default=4, le=10)
+    """Requests per call, all retry kinds together."""
+    backoff_base_s: PositiveFloat = 1.0
+    """Full jitter backoff: the cap of the first random wait."""
+    backoff_max_s: PositiveFloat = 20.0
+    """Full jitter backoff: the largest cap of any random wait."""
+    max_retry_after_s: PositiveFloat = 60.0
+    """Longest `Retry-After` a call will wait; a longer one gives up."""
+
+    @model_validator(mode="after")
+    def _backoff_base_within_max(self) -> Self:
+        if self.backoff_base_s > self.backoff_max_s:
+            raise ValueError(
+                "FACTCHECK_LLM__BACKOFF_BASE_S must be at most FACTCHECK_LLM__BACKOFF_MAX_S, "
+                f"got backoff_base_s={self.backoff_base_s}, backoff_max_s={self.backoff_max_s}"
+            )
+        return self
+
+    def limits_for(self, model: str) -> tuple[int, int]:
+        """`(rpm, tpm)` for a requested model, after the fallback to the defaults."""
+        override = self.model_limits.get(model)
+        if override is None:
+            return self.rpm, self.tpm
+        return override.rpm or self.rpm, override.tpm or self.tpm
 
 
 class EvalsConfig(BaseModel):
