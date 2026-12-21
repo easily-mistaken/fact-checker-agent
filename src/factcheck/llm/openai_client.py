@@ -6,6 +6,7 @@ The schema is sent with `text_format`; parsing is done here (`parse_as=None`) so
 answer raises `LLMIncomplete` rather than being misreported as `LLMBadOutput`.
 """
 
+import math
 import time
 from typing import Any, TypedDict
 
@@ -155,15 +156,18 @@ def _map_api_error(exc: openai.APIError, ids: _ErrorContext) -> Exception:
 
 
 def _retry_after(exc: openai.APIStatusError) -> float | None:
+    """Seconds to wait from `retry-after-ms` or `retry-after`; a value that is not finite or is negative is ignored."""
     headers = exc.response.headers
     for name, scale in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
         value = headers.get(name)
         if value is None:
             continue
         try:
-            return float(value) / scale
+            seconds = float(value) / scale
         except ValueError:
             continue
+        if math.isfinite(seconds) and seconds >= 0:
+            return seconds
     return None
 
 

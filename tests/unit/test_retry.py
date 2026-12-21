@@ -64,7 +64,7 @@ def decide(
         (LLMBadOutput("json"), {}, Retry(0.0, kind="bad_output")),
         (LLMBadOutput("json"), {"retried": frozenset({"refused"})}, Retry(0.0, kind="bad_output")),
         (LLMRefused("no"), {}, Retry(0.0, kind="refused")),
-        (LLMRateLimited("429", retry_after=120.0), {}, GiveUp("retry_after_too_long")),
+        (LLMRateLimited("429", retry_after=120.0), {}, GiveUp("retry_after_too_long", cooldown_s=60.0)),
         (LLMRateLimited("429", retry_after=5.0), {"rand": 0.5}, Retry(5.5, cooldown_s=5.0)),
         (LLMRateLimited("429"), {"charged": 3, "rand": 0.75}, Retry(3.0, cooldown_s=3.0)),
         (LLMRateLimited("429"), {"rand": 0.0}, Retry(1.0, cooldown_s=1.0)),
@@ -309,3 +309,26 @@ def test_errors_accept_attempts_as_a_keyword() -> None:
 def test_a_result_needs_at_least_one_attempt() -> None:
     with pytest.raises(ValidationError):
         LLMResult[PingResult].model_validate(OK.model_dump() | {"attempts": 0})
+
+
+async def test_a_retry_after_too_long_still_pauses_the_model_for_other_calls() -> None:
+    # covers: review finding (a give up on a long Retry-After starts a cooldown capped at max_retry_after_s)
+    vc = VirtualClock()
+    fake = scripted(LLMRateLimited("429", retry_after=120.0), OK)
+    client = policy(fake, vc)
+
+    async def call() -> int:
+        result = await client.complete(
+            prompt_id="ping@v1",
+            messages=messages(),
+            schema=PingResult,
+            model="m",
+            reasoning_effort=None,
+            max_output_tokens=100,
+        )
+        return result.attempts
+
+    with pytest.raises(LLMRateLimited):
+        await vc.run(call())
+    assert await vc.run(call()) == 1
+    assert [r.sent_at for r in client.limiter.send_log] == [0.0, 60.0]

@@ -212,7 +212,12 @@ class RateLimiter:
                 self._semaphore.release()
 
     def start_cooldown(self, model: str, seconds: float) -> None:
-        """Hold every request to `model` until `seconds` from now (or later, if a cooldown already runs longer)."""
+        """Hold every request to `model` until `seconds` from now (or later, if a cooldown already runs longer).
+
+        Zero or fewer seconds is no cooldown at all, so it leaves `cooldown_started_at` alone too.
+        """
+        if not seconds > 0:
+            return
         state = self._state(model)
         now = self._clock()
         if now >= state.cooldown_until:

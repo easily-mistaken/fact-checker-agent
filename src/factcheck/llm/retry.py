@@ -47,6 +47,8 @@ class Retry:
 @dataclass(frozen=True)
 class GiveUp:
     reason: GiveUpReason
+    cooldown_s: float | None = None
+    """Set when the provider asked for a pause too long to wait out: other calls to the model still take it."""
 
 
 type RetryStep = Retry | GiveUp
@@ -87,7 +89,8 @@ def retry_delay(
         case LLMRefused():
             return Retry(0.0, kind="refused")
         case LLMRateLimited(retry_after=after) if after is not None and after > config.max_retry_after_s:
-            return GiveUp("retry_after_too_long")
+            # This call stops, but the model is still overloaded: pause it for as long as any call would wait.
+            return GiveUp("retry_after_too_long", cooldown_s=config.max_retry_after_s)
         case LLMRateLimited(retry_after=after) if after is not None:
             return Retry(after + jitter, cooldown_s=after)
         case LLMRateLimited():
@@ -168,7 +171,9 @@ class RetryingLLMClient:
                     error, charged=charged, sent=sent, retried=frozenset(retried), config=self._config, rand=self._rand
                 )
                 match step:
-                    case GiveUp(reason=reason):
+                    case GiveUp(reason=reason, cooldown_s=cooldown_s):
+                        if cooldown_s is not None:
+                            self.limiter.start_cooldown(model, cooldown_s)
                         log.warning("llm.gave_up", error_type=type(error).__name__, attempts=sent, reason=reason)
                         error.attempts = sent
                         raise error

@@ -192,7 +192,17 @@ async def test_sdk_errors_are_mapped(exc: Exception, error: type[LLMError]) -> N
 
 
 @pytest.mark.parametrize(
-    ("headers", "expected"), [({"retry-after": "2"}, 2.0), ({"retry-after-ms": "1500"}, 1.5), ({}, None)]
+    ("headers", "expected"),
+    [
+        ({"retry-after": "2"}, 2.0),
+        ({"retry-after-ms": "1500"}, 1.5),
+        ({}, None),
+        ({"retry-after": "0"}, 0.0),
+        ({"retry-after": "nan"}, None),
+        ({"retry-after": "inf"}, None),
+        ({"retry-after": "-3"}, None),
+        ({"retry-after-ms": "nan", "retry-after": "4"}, 4.0),  # a bad ms value falls back to the seconds header
+    ],
 )
 async def test_retry_after(headers: dict[str, str], expected: float | None) -> None:
     client, _ = adapter(status_error(openai.RateLimitError, 429, headers))

@@ -326,3 +326,14 @@ async def test_the_send_log_is_kept_only_when_asked() -> None:
     await vc.run(send(lim, vc, "m", 1))
     assert lim.send_log == []
     assert lim.in_flight_peak == 1
+
+
+@pytest.mark.parametrize("seconds", [0.0, -1.0, float("nan")])
+def test_a_cooldown_of_no_time_changes_nothing(seconds: float) -> None:
+    # covers: review finding (a zero Retry-After must not reset cooldown_started_at and uncharge other 429s)
+    vc = VirtualClock(start=5.0)
+    lim = limiter(vc)
+    with capture_logs() as logs:
+        lim.start_cooldown("m", seconds)
+    assert lim.cooldown_started_at("m") == -math.inf
+    assert [e for e in logs if e["event"] == "llm.cooldown"] == []
