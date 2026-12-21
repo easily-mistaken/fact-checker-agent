@@ -22,7 +22,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 9 | Job queue & outbox | Release 3 | done |
 | 10 | Resumable pipeline worker | Release 3 | done |
 | 11 | Article API | Release 3 | done |
-| 12 | Rate limit & retry policy | Release 4 | planned |
+| 12 | Rate limit & retry policy | Release 4 | done |
 | 13 | Fault injection suite | Release 4 | planned |
 | 14 | Design system & UI foundation | Release 5 | planned |
 | 15 | Live verdict stream | Release 5 | planned |
@@ -177,10 +177,18 @@ spec [0010](../specs/0010-article-api/index.md) · code in [src/factcheck/api/](
 
 ## Release 4: Hardened (M3)
 
-### 12. Rate limit & retry policy · needs a decision
+### 12. Rate limit & retry policy · done
 One shared policy for every LLM call: semaphore sized from the provider's RPM and TPM limits, exponential backoff with jitter, `Retry-After` respected, capped attempts, one retry on malformed output. Sized for the 1,200 call peak burst.
 **Done when:** a burst of 20 articles completes without exceeding the configured limit, and 429s, timeouts, and bad JSON each recover or fail cleanly as the brief's failure table says.
-- [ ] Design it (spec): `/architect rate limit & retry policy`
+spec [0011](../specs/0011-rate-limit-retry-policy/index.md) · code in [src/factcheck/llm/](../../src/factcheck/llm/)
+- [x] Design it (spec): `/architect rate limit & retry policy`
+- [x] Build it: `/develop rate limit & retry policy`
+  - [x] Retry slice: contract and config, `retry_delay`, `RetryingLLMClient`, SDK retries off, quota abort, import boundary (AC-1 to AC-6, AC-18)
+  - [x] Step cleanup and data: one call per vote, synth and judge drop bad output branches, `0003_vote_attempts` migration (AC-11 to AC-14)
+  - [x] Limits slice: per model FIFO sliding window limiter, cooldown, uncharged 429s, virtual time on the fake (AC-6 to AC-10)
+  - [x] Logs and proof: `llm.*` events, 20 article burst and failure tests on virtual time (AC-15 to AC-17)
+- [x] Verify it: `/check verify rate limit & retry policy`
+- [x] Test it: `/test rate limit & retry policy`
 
 ### 13. Fault injection suite · needs a decision
 Repeatable chaos runs: random 429s, timeouts, `kill -9` of a worker mid article, and duplicate delivery. This is the proof that the harness is correct.
@@ -218,6 +226,7 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Judge check set**: about 6 hand checked match maps (both `compound` items included) and a mode that scores `judge@vN` against them, so the judge's own error rate is known · from spec 0006
 - **Eval refinements**: `evals run --repeat N` (mean, min/max) once baselines show run to run noise; a span agreement metric (extracted span vs gold span); `evals prune --keep N` for old run records · from spec 0006
 - **API auth, CORS, and rate limiting**: needed before the Release 5 UI or any exposure beyond localhost; the API ships with none, bound to 127.0.0.1 · needs a decision · from spec 0010
+- **Shared LLM rate limiter across workers**: limits are each process's share today (set by hand as the key's limit divided by workers); a Postgres backed shared window only if measured 429 rates show the share wastes too much · needs a decision · from spec 0011
 
 ## Legend
 

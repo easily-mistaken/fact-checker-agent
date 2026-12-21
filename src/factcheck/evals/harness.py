@@ -1,7 +1,7 @@
 """`run_eval` (spec 0006): run the chosen steps on every item of one set, concurrently, and score them.
 
 The pipeline functions run unchanged. A failed step on one item is recorded on that item and never stops the
-run; `LLMRequestError` (bad key, unknown model) aborts it. The LLM client's semaphore bounds the calls.
+run; `LLMRequestError` (bad key, unknown model) aborts it. The LLM client's limiter paces and caps the calls.
 """
 
 import asyncio

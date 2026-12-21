@@ -21,13 +21,18 @@ def vote_data(**overrides: Any) -> dict[str, Any]:
         {"verdict": None},
         {"raw_response": None},
         {"self_confidence": 1.5},
-        {"attempts": 3},
+        {"attempts": 0},
         {"status": "failed", "error_type": "X", "error": "x"},  # failed but still carries an answer
     ],
 )
 def test_inconsistent_votes_are_rejected(overrides: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         Vote.model_validate(vote_data(**overrides))
+
+
+def test_attempts_may_count_every_request_of_a_retried_call() -> None:
+    # covers: spec 0011 AC-14 (was 1 or 2; now any positive count)
+    assert Vote.model_validate(vote_data(attempts=8)).attempts == 8
 
 
 def test_failed_vote_needs_an_error_and_zero_tokens() -> None:

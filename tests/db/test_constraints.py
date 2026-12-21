@@ -222,7 +222,7 @@ CASES: list[Case] = [
     Case("ck_votes_status", "votes", OK_VOTE | {"status": "maybe"}, drop=("ck_votes_outcome",)),
     Case("ck_votes_verdict", "votes", OK_VOTE | {"verdict": "maybe"}),
     Case("ck_votes_self_confidence", "votes", OK_VOTE | {"self_confidence": 1.01}),
-    Case("ck_votes_attempts", "votes", OK_VOTE | {"attempts": 3}),
+    Case("ck_votes_attempts", "votes", OK_VOTE | {"attempts": 0}),
     Case("ck_votes_usage", "votes", OK_VOTE | {"tokens_out": -1}),
     Case("ck_votes_outcome", "votes", OK_VOTE | {"verdict": None}),  # ok without a verdict
     Case("ck_votes_outcome", "votes", OK_VOTE | {"raw_response": None}),

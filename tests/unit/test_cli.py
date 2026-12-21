@@ -38,6 +38,14 @@ def test_invalid_config_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     assert result.exit_code == 2
 
 
+def test_malformed_model_limits_json_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FACTCHECK_LLM__MODEL_LIMITS", '{"gpt-6-luna": {"rpm": 5000')
+    result = runner.invoke(app, ["ping"])
+    assert result.exit_code == 2
+    assert "Invalid configuration" in result.output
+
+
 def test_all_models_dedupes_and_uses_first_step_effort() -> None:
     s = make(extract={"model": "a", "effort": "low"}, verify={"model": "b"}, synth={"model": "a"})
     targets = ping_targets(s, all_models=True)

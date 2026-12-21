@@ -1,8 +1,8 @@
 """Report synthesis (spec 0004): a code written count sentence plus 1 to 3 sentences of checked LLM commentary.
 
-The model never writes a count. Its commentary is checked by `commentary_problems`; one retry, with the
-problems fed back, is shared between a malformed answer and a failed check. A second rejection raises
-`SummaryCheckError`. Every other `LLMError` propagates unchanged.
+The model never writes a count. Its commentary is checked by `commentary_problems`; a rejected commentary gets one
+retry with the problems fed back, and a second rejection raises `SummaryCheckError`. Malformed output is retried by
+the client (spec 0011); any `LLMError` that outlives the client's retries propagates unchanged.
 """
 
 import json
@@ -13,7 +13,7 @@ from typing import Literal
 import structlog
 
 from factcheck.config import Settings
-from factcheck.llm.client import LLMBadOutput, LLMClient, LLMError, LLMResult, Message
+from factcheck.llm.client import LLMClient, LLMError, LLMResult, Message
 from factcheck.models import (
     NO_CLAIMS_SUMMARY,
     ExtractionResult,
@@ -33,14 +33,12 @@ _ATTEMPTS: tuple[Literal[1, 2], ...] = (1, 2)
 
 @dataclass(frozen=True)
 class SynthAttemptFailure:
-    """One rejected attempt. Holds model text, so it is never logged, printed, or dumped to JSON."""
+    """One rejected commentary round. Holds model text, so it is never logged, printed, or dumped to JSON."""
 
-    commentary: str | None
-    """The stripped commentary, or None for `LLMBadOutput`."""
-    error_type: str | None
-    """`"LLMBadOutput"`, or None for a check failure."""
+    commentary: str
+    """The stripped commentary."""
     problems: tuple[str, ...]
-    """`commentary_problems` output; empty for `LLMBadOutput`."""
+    """`commentary_problems` output: why the commentary was rejected."""
 
 
 def _plural(n: int, noun: str) -> str:
@@ -48,12 +46,10 @@ def _plural(n: int, noun: str) -> str:
 
 
 class SummaryCheckError(Exception):
-    """Both synthesis attempts were rejected. The message holds counts only, never model text."""
+    """Both commentary rounds were rejected. The message holds counts only, never model text."""
 
     def __init__(self, attempts: list[SynthAttemptFailure]) -> None:
-        bad = sum(1 for a in attempts if a.error_type is not None)
-        checks = len(attempts) - bad
-        super().__init__(f"summary rejected twice: {_plural(checks, 'check failure')}, {_plural(bad, 'bad output')}")
+        super().__init__(f"summary rejected twice: {_plural(len(attempts), 'check failure')}")
         self.attempts = attempts
 
 
@@ -146,45 +142,40 @@ async def synthesize_report(
                     reasoning_effort=cfg.effort,
                     max_output_tokens=cfg.max_output_tokens,
                 )
-            except LLMBadOutput:
-                failures.append(SynthAttemptFailure(commentary=None, error_type="LLMBadOutput", problems=()))
-                reason = "bad_output"
             except LLMError as exc:
                 log.error("synth.failed", error_type=type(exc).__name__, attempt=attempt)
                 raise
-            else:
-                tokens_in += result.tokens_in
-                tokens_out += result.tokens_out
-                commentary = result.parsed.commentary.strip()
-                problems = commentary_problems(commentary, claim_texts)
-                if not problems:
-                    report = Report(
-                        article_id=extraction.article_id,
-                        summary=f"{count_sentence(totals)} {commentary}",
-                        commentary=commentary,
-                        source="llm",
-                        totals=totals,
-                        prompt_id=result.prompt_id,
-                        model=result.model,
-                        attempts=attempt,
-                        tokens_in=tokens_in,
-                        tokens_out=tokens_out,
-                        latency_ms=_elapsed_ms(started),
-                        raw_response=result.raw_response,
-                    )
-                    log.info(
-                        "synth.completed",
-                        source=report.source,
-                        attempts=report.attempts,
-                        tokens_in=report.tokens_in,
-                        tokens_out=report.tokens_out,
-                        latency_ms=report.latency_ms,
-                    )
-                    return report
-                failures.append(SynthAttemptFailure(commentary=commentary, error_type=None, problems=tuple(problems)))
-                reason = "check_failed"
+            tokens_in += result.tokens_in
+            tokens_out += result.tokens_out
+            commentary = result.parsed.commentary.strip()
+            problems = commentary_problems(commentary, claim_texts)
+            if not problems:
+                report = Report(
+                    article_id=extraction.article_id,
+                    summary=f"{count_sentence(totals)} {commentary}",
+                    commentary=commentary,
+                    source="llm",
+                    totals=totals,
+                    prompt_id=result.prompt_id,
+                    model=result.model,
+                    attempts=attempt,
+                    tokens_in=tokens_in,
+                    tokens_out=tokens_out,
+                    latency_ms=_elapsed_ms(started),
+                    raw_response=result.raw_response,
+                )
+                log.info(
+                    "synth.completed",
+                    source=report.source,
+                    attempts=report.attempts,
+                    tokens_in=report.tokens_in,
+                    tokens_out=report.tokens_out,
+                    latency_ms=report.latency_ms,
+                )
+                return report
+            failures.append(SynthAttemptFailure(commentary=commentary, problems=tuple(problems)))
             if attempt < _ATTEMPTS[-1]:
-                log.info("synth.retry", reason=reason, problem_count=len(failures[-1].problems))
+                log.info("synth.retry", reason="check_failed", problem_count=len(problems))
 
         log.warning("synth.check_failed", attempts=len(failures))
         raise SummaryCheckError(failures)

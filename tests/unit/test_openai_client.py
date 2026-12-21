@@ -1,6 +1,5 @@
 """The OpenAI adapter's request shape and result/error mapping, with the SDK call stubbed out."""
 
-import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +13,7 @@ from factcheck.llm.client import (
     LLMBadOutput,
     LLMError,
     LLMIncomplete,
+    LLMQuotaExceeded,
     LLMRateLimited,
     LLMRefused,
     LLMRequestError,
@@ -64,7 +64,7 @@ class StubResponses:
 def adapter(outcome: Any) -> tuple[OpenAILLMClient, StubResponses]:
     stub = StubResponses(outcome)
     sdk = SimpleNamespace(responses=stub)
-    return OpenAILLMClient(sdk, asyncio.Semaphore(4)), stub  # type: ignore[arg-type]
+    return OpenAILLMClient(sdk), stub  # type: ignore[arg-type]
 
 
 async def run(
@@ -192,7 +192,17 @@ async def test_sdk_errors_are_mapped(exc: Exception, error: type[LLMError]) -> N
 
 
 @pytest.mark.parametrize(
-    ("headers", "expected"), [({"retry-after": "2"}, 2.0), ({"retry-after-ms": "1500"}, 1.5), ({}, None)]
+    ("headers", "expected"),
+    [
+        ({"retry-after": "2"}, 2.0),
+        ({"retry-after-ms": "1500"}, 1.5),
+        ({}, None),
+        ({"retry-after": "0"}, 0.0),
+        ({"retry-after": "nan"}, None),
+        ({"retry-after": "inf"}, None),
+        ({"retry-after": "-3"}, None),
+        ({"retry-after-ms": "nan", "retry-after": "4"}, 4.0),  # a bad ms value falls back to the seconds header
+    ],
 )
 async def test_retry_after(headers: dict[str, str], expected: float | None) -> None:
     client, _ = adapter(status_error(openai.RateLimitError, 429, headers))
@@ -201,20 +211,38 @@ async def test_retry_after(headers: dict[str, str], expected: float | None) -> N
     assert exc.value.retry_after == expected
 
 
-async def test_semaphore_caps_concurrency() -> None:
-    in_flight = peak = 0
+async def test_insufficient_quota_429_is_a_quota_error() -> None:
+    # The SDK hands the exception the inner `error` object of the body, as for BLOCKED_OUTPUT above.
+    body = {"message": "You exceeded your current quota.", "type": "insufficient_quota", "code": "insufficient_quota"}
+    client, _ = adapter(status_error(openai.RateLimitError, 429, {"retry-after": "2"}, body=body))
+    with pytest.raises(LLMQuotaExceeded) as exc:
+        await run(client)
+    assert isinstance(exc.value, LLMRequestError)
+    assert (exc.value.prompt_id, exc.value.model) == ("ping@v1", "gpt-x")
 
-    class SlowResponses:
-        async def parse(self, **kwargs: Any) -> Any:
-            nonlocal in_flight, peak
-            in_flight += 1
-            peak = max(peak, in_flight)
-            await asyncio.sleep(0.02)
-            in_flight -= 1
-            return response([text_msg('{"answer":"pong","ok":true}')])
 
-    client = OpenAILLMClient(SimpleNamespace(responses=SlowResponses()), asyncio.Semaphore(3))  # type: ignore[arg-type]
-    async with asyncio.TaskGroup() as tg:
-        for _ in range(9):
-            tg.create_task(run(client))
-    assert peak == 3
+async def test_plain_429_stays_a_rate_limit() -> None:
+    body = {"message": "Rate limit reached.", "type": "requests", "code": "rate_limit_exceeded"}
+    client, _ = adapter(status_error(openai.RateLimitError, 429, {}, body=body))
+    with pytest.raises(LLMRateLimited) as exc:
+        await run(client)
+    assert not isinstance(exc.value, LLMQuotaExceeded)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        None,
+        {"message": "Slow down.", "type": "insufficient_quota"},  # the type alone is not the quota code
+        {"message": "Slow down.", "type": "requests", "code": None},
+        "insufficient_quota",  # not an error object at all
+    ],
+    ids=["no_body", "type_only", "null_code", "string_body"],
+)
+async def test_only_the_quota_code_makes_a_429_a_quota_error(body: object) -> None:
+    # covers: spec 0011 AC-3 (a narrow match on the body code; everything else stays retryable)
+    client, _ = adapter(status_error(openai.RateLimitError, 429, {"retry-after": "3"}, body=body))
+    with pytest.raises(LLMRateLimited) as exc:
+        await run(client)
+    assert not isinstance(exc.value, LLMQuotaExceeded)
+    assert exc.value.retry_after == 3.0

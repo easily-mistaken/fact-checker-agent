@@ -114,33 +114,23 @@ async def test_two_check_failures_raise_summary_check_error() -> None:
         await run([synth(INVENTED), synth(f" {INVENTED} ")])
 
     assert caught.value.attempts == [
-        SynthAttemptFailure(commentary=INVENTED, error_type=None, problems=("1868 is not in any claim",)),
-        SynthAttemptFailure(commentary=INVENTED, error_type=None, problems=("1868 is not in any claim",)),
+        SynthAttemptFailure(commentary=INVENTED, problems=("1868 is not in any claim",)),
+        SynthAttemptFailure(commentary=INVENTED, problems=("1868 is not in any claim",)),
     ]
-    assert str(caught.value) == "summary rejected twice: 2 check failures, 0 bad outputs"
+    assert str(caught.value) == "summary rejected twice: 2 check failures"
     assert "1868" not in str(caught.value)
 
 
-async def test_bad_output_then_check_failure_is_a_mixed_double_failure() -> None:
-    # covers: AC-7 (bad output retries with identical messages, and shares the one retry)
+async def test_bad_output_propagates_like_any_llm_error() -> None:
+    # covers: spec 0011 AC-13 (the client retries bad output; one that outlives it is not a commentary round)
     extraction, verification = results(("refuted", "supported"))
-    fake = FakeLLMClient({PROMPT: [LLMBadOutput("junk"), synth(INVENTED)]})
-    with pytest.raises(SummaryCheckError) as caught:
+    fake = FakeLLMClient({PROMPT: [LLMBadOutput("junk")]})
+    with capture_logs() as logs, pytest.raises(LLMBadOutput):
         await synthesize_report(TEXT, extraction, verification, client=fake, settings=make())
 
-    assert [(a.error_type, a.problems) for a in caught.value.attempts] == [
-        ("LLMBadOutput", ()),
-        (None, ("1868 is not in any claim",)),
-    ]
-    assert caught.value.attempts[0].commentary is None
-    assert str(caught.value) == "summary rejected twice: 1 check failure, 1 bad output"
-    assert fake.calls[0].messages == fake.calls[1].messages
-
-
-async def test_bad_output_then_pass_counts_zero_tokens_for_the_bad_attempt() -> None:
-    # covers: AC-9 (a LLMBadOutput attempt counts 0 tokens)
-    report, _ = await run([LLMBadOutput("junk"), synth(GOOD)])
-    assert (report.attempts, report.tokens_in, report.tokens_out) == (2, 40, 12)
+    assert len(fake.calls) == 1
+    (failed,) = [e for e in logs if e["event"] == "synth.failed"]
+    assert (failed["error_type"], failed["attempt"]) == ("LLMBadOutput", 1)
 
 
 async def test_empty_commentary_is_rejected() -> None:
@@ -158,6 +148,7 @@ async def test_empty_commentary_is_rejected() -> None:
         LLMRateLimited("slow down"),
         LLMServerError("500"),
         LLMRefused("no"),
+        LLMBadOutput("junk"),
     ],
     ids=lambda e: type(e).__name__,
 )
@@ -293,9 +284,9 @@ async def test_logs_carry_counts_and_types_never_text() -> None:
 
 async def test_failure_logs() -> None:
     with capture_logs() as logs, pytest.raises(SummaryCheckError):
-        await run([LLMBadOutput("junk"), synth(INVENTED)])
+        await run([synth(INVENTED), synth(INVENTED)])
     assert [(e["event"], e["log_level"]) for e in logs][-1] == ("synth.check_failed", "warning")
-    assert logs[1]["reason"] == "bad_output"
+    assert logs[1]["reason"] == "check_failed"
 
     with capture_logs() as logs, pytest.raises(LLMTimeout):
         await run([LLMTimeout("slow")])
@@ -307,32 +298,16 @@ async def test_failure_logs() -> None:
     assert [e["event"] for e in logs] == ["synth.template"]
 
 
-async def test_check_failure_then_bad_output_keeps_both_failures_in_order() -> None:
-    # covers: AC-7 (either kind of rejection can come second; the retry still carries attempt 1's problems)
+async def test_bad_output_in_the_second_round_propagates() -> None:
+    # covers: spec 0011 AC-13 (the retry still carries round 1's problems; a lasting bad output then propagates)
     extraction, verification = results(("refuted", "supported"))
     fake = FakeLLMClient({PROMPT: [synth(INVENTED), LLMBadOutput("junk")]})
 
-    with pytest.raises(SummaryCheckError) as caught:
+    with pytest.raises(LLMBadOutput):
         await synthesize_report(TEXT, extraction, verification, client=fake, settings=make())
 
-    assert [(a.error_type, a.problems) for a in caught.value.attempts] == [
-        (None, ("1868 is not in any claim",)),
-        ("LLMBadOutput", ()),
-    ]
+    assert len(fake.calls) == 2
     assert "- 1868 is not in any claim\n" in fake.calls[1].messages[0].content
-
-
-async def test_two_bad_outputs_raise_with_no_problems_and_identical_messages() -> None:
-    # covers: AC-7
-    extraction, verification = results(("refuted", "supported"))
-    fake = FakeLLMClient({PROMPT: [LLMBadOutput("a"), LLMBadOutput("b")]})
-
-    with pytest.raises(SummaryCheckError) as caught:
-        await synthesize_report(TEXT, extraction, verification, client=fake, settings=make())
-
-    assert str(caught.value) == "summary rejected twice: 0 check failures, 2 bad outputs"
-    assert all(a == SynthAttemptFailure(None, "LLMBadOutput", ()) for a in caught.value.attempts)
-    assert fake.calls[0].messages == fake.calls[1].messages
 
 
 async def test_a_passing_retry_takes_provenance_from_the_second_attempt() -> None:

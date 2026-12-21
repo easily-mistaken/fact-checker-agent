@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-16
 **Status**: Accepted
-**Amended by**: [0008](../0008-job-queue-leases/index.md) (lease fenced `transition` and `mark_failed`, attempts counted per claim, `requeue_failed`)
+**Amended by**: [0008](../0008-job-queue-leases/index.md) (lease fenced `transition` and `mark_failed`, attempts counted per claim, `requeue_failed`); [0011](../0011-rate-limit-retry-policy/index.md) (`ck_votes_attempts` widened to `attempts >= 1`, `Vote.attempts` is `PositiveInt`; where this spec's text below differs from 0011, 0011 governs)
 
 ## Summary
 

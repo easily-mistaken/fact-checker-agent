@@ -119,15 +119,15 @@ def test_a_retry_that_passes_shows_two_attempts(fakes: RunFactory, tmp_path: Pat
 def test_double_check_failure_prints_the_table_and_exits_1(fakes: RunFactory, tmp_path: Path) -> None:
     # covers: AC-7, AC-13, AC-14 (no panel; stderr names each attempt; rejected text never printed)
     two_claims(fakes)
-    fakes.synth = [LLMBadOutput("junk"), synth(INVENTED)]
+    fakes.synth = [synth("Two of the claims were refuted."), synth(INVENTED)]
     result = runner.invoke(cli.app, ["run", article(tmp_path)])
 
     assert result.exit_code == 1
     assert "verdicts (verify@v1)" in result.stdout
     assert "summary (" not in result.stdout
     assert "report llm" not in result.stdout
-    assert "summary rejected twice: 1 check failure, 1 bad output" in result.stderr
-    assert "attempt 1: LLMBadOutput" in result.stderr
+    assert "summary rejected twice: 2 check failures" in result.stderr
+    assert "attempt 1: commentary states a claim count" in result.stderr
     assert "attempt 2: 1842 is not in any claim" in result.stderr
     assert INVENTED not in result.stderr + result.stdout
 
@@ -142,7 +142,13 @@ def test_double_check_failure_json_says_summary_check_failed(fakes: RunFactory, 
 
 
 @pytest.mark.parametrize(
-    ("error", "hint"), [(LLMTimeout("slow"), False), (LLMIncomplete("cap"), True), (LLMRequestError("no"), False)]
+    ("error", "hint"),
+    [
+        (LLMTimeout("slow"), False),
+        (LLMIncomplete("cap"), True),
+        (LLMRequestError("no"), False),
+        (LLMBadOutput("junk"), False),
+    ],
 )
 def test_synth_llm_error_keeps_the_table_and_exits_1(
     fakes: RunFactory, tmp_path: Path, error: LLMError, hint: bool

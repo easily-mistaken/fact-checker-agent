@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-15
 **Status**: Accepted
+**Amended by**: [0011](../0011-rate-limit-retry-policy/index.md) (bad output retried by the client, not as a synth attempt; AC-7 retry covers only a failed check; `SynthAttemptFailure` loses `error_type`; where this spec's text below differs from 0011, 0011 governs)
 
 ## Summary
 

@@ -123,12 +123,12 @@ async def test_an_invalid_answer_is_retried_with_the_problems(curie: Item) -> No
     assert record.answer.matches[0].expected_keys == ["born-warsaw"]
 
 
-async def test_bad_output_is_retried_with_the_error_text(curie: Item) -> None:
-    fake = scripted(LLMBadOutput("not JSON"), judge_result([match(0), match(1), match(2)], tokens_in=60))
-    record = await judge_item(curie, extraction_of(curie, CURIE_CLAIMS), client=fake, settings=make())
-    assert record.attempts == 2
-    assert record.tokens_in == 60  # the malformed attempt reported no usage
-    assert "not JSON" in fake.calls[1].messages[1].content
+async def test_bad_output_propagates_without_a_retry_in_code(curie: Item) -> None:
+    # covers: spec 0011 AC-13 (the client retries bad output; the judge retries only an invalid map)
+    fake = scripted(LLMBadOutput("not JSON"))
+    with pytest.raises(LLMBadOutput):
+        await judge_item(curie, extraction_of(curie, CURIE_CLAIMS), client=fake, settings=make())
+    assert len(fake.calls) == 1
 
 
 async def test_two_invalid_answers_raise_with_the_last_problems(curie: Item) -> None:

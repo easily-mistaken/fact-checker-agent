@@ -1,8 +1,9 @@
 """Claim verification by voting (spec 0003): k `verify@v1` calls per claim, then a pure tally per claim.
 
-Every (claim, sample) pair is its own task, all started together; the client's semaphore is the only cap on
-calls in flight. Transient failures become failed votes, never exceptions, so one bad call cannot cancel the
-rest. `LLMRequestError` (bad key, unknown model) is not transient: it cancels the run and propagates.
+Every (claim, sample) pair is its own task, all started together, making exactly one `client.complete` call; the
+client paces, caps, and retries them (spec 0011). An error that outlives the client's retries becomes a failed vote,
+never an exception, so one bad call cannot cancel the rest. `LLMRequestError` (bad key, unknown model, exhausted
+quota) is not transient: it cancels the run and propagates.
 
 `run_vote_tasks` (spec 0009) runs only the (claim, sample) pairs a worker still owes and hands each vote to a
 callback the moment it lands, so a stored vote survives a crash later in the pass.
@@ -13,12 +14,11 @@ import math
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Final, Literal
 
 import structlog
 
 from factcheck.config import Settings
-from factcheck.llm.client import LLMBadOutput, LLMClient, LLMError, LLMRequestError, Message
+from factcheck.llm.client import LLMClient, LLMError, LLMRequestError, Message
 from factcheck.models import (
     Claim,
     LLMVerdict,
@@ -34,13 +34,6 @@ from factcheck.prompts.registry import render
 
 log = structlog.get_logger(__name__)
 
-BAD_OUTPUT_RETRIES: Final[Literal[0, 1]] = 1
-"""Interim: one immediate retry on malformed output (BRIEF §6). #12 replaces this with the shared policy.
-
-Only 0 or 1 is allowed: `_ATTEMPTS` and `Vote.attempts` stop at 2, so Pyright rejects a larger value here.
-"""
-
-_ATTEMPTS: tuple[Literal[1, 2], ...] = (1, 2)
 _ARTICLE_ID = re.compile(r"[0-9a-f]{64}")
 _VERDICT: dict[LLMVerdict, Verdict] = {
     "SUPPORTED": "supported",
@@ -83,59 +76,54 @@ async def _vote(
 ) -> Vote:
     """One vote: returns an ok or failed `Vote`, or raises `LLMRequestError` to abort the run."""
     cfg = settings.verify
-    attempts = _ATTEMPTS[: 1 + BAD_OUTPUT_RETRIES]
     with structlog.contextvars.bound_contextvars(claim_id=claim.id, sample_idx=sample_idx):
         started = time.perf_counter()
-        for attempt in attempts:
-            try:
-                result = await client.complete(
-                    prompt_id=prompt_id,
-                    messages=messages,
-                    schema=VerifyAnswer,
-                    model=cfg.model,
-                    reasoning_effort=cfg.effort,
-                    max_output_tokens=cfg.max_output_tokens,
-                )
-            except LLMRequestError:
-                raise
-            except LLMError as exc:
-                if isinstance(exc, LLMBadOutput) and attempt < attempts[-1]:
-                    log.info("verify.bad_output_retry")
-                    continue
-                log.warning("verify.vote_failed", error_type=type(exc).__name__, attempts=attempt)
-                return Vote(
-                    claim_id=claim.id,
-                    sample_idx=sample_idx,
-                    status="failed",
-                    attempts=attempt,
-                    error_type=type(exc).__name__,
-                    error=str(exc),
-                    prompt_id=prompt_id,
-                    model=cfg.model,
-                    latency_ms=_elapsed_ms(started),
-                    raw_response=exc.raw_response,
-                )
-
-            answer = result.parsed
-            confidence = clamp_confidence(answer.confidence)
-            if confidence != answer.confidence:  # NaN never equals itself, so a NaN is logged too.
-                log.warning("verify.confidence_clamped", raw_value=answer.confidence)
+        try:
+            result = await client.complete(
+                prompt_id=prompt_id,
+                messages=messages,
+                schema=VerifyAnswer,
+                model=cfg.model,
+                reasoning_effort=cfg.effort,
+                max_output_tokens=cfg.max_output_tokens,
+            )
+        except LLMRequestError:
+            raise
+        except LLMError as exc:
+            # The client already retried what was worth retrying (spec 0011); `exc.attempts` counts its requests.
+            log.warning("verify.vote_failed", error_type=type(exc).__name__, attempts=exc.attempts)
             return Vote(
                 claim_id=claim.id,
                 sample_idx=sample_idx,
-                status="ok",
-                verdict=_VERDICT[answer.verdict],
-                self_confidence=confidence,
-                reasoning=answer.reasoning.strip(),
-                attempts=attempt,
-                prompt_id=result.prompt_id,
-                model=result.model,
-                tokens_in=result.tokens_in,
-                tokens_out=result.tokens_out,
+                status="failed",
+                attempts=exc.attempts,
+                error_type=type(exc).__name__,
+                error=str(exc),
+                prompt_id=prompt_id,
+                model=cfg.model,
                 latency_ms=_elapsed_ms(started),
-                raw_response=result.raw_response,
+                raw_response=exc.raw_response,
             )
-    raise AssertionError("unreachable: every attempt returns, continues, or raises")
+
+        answer = result.parsed
+        confidence = clamp_confidence(answer.confidence)
+        if confidence != answer.confidence:  # NaN never equals itself, so a NaN is logged too.
+            log.warning("verify.confidence_clamped", raw_value=answer.confidence)
+        return Vote(
+            claim_id=claim.id,
+            sample_idx=sample_idx,
+            status="ok",
+            verdict=_VERDICT[answer.verdict],
+            self_confidence=confidence,
+            reasoning=answer.reasoning.strip(),
+            attempts=result.attempts,
+            prompt_id=result.prompt_id,
+            model=result.model,
+            tokens_in=result.tokens_in,
+            tokens_out=result.tokens_out,
+            latency_ms=_elapsed_ms(started),
+            raw_response=result.raw_response,
+        )
 
 
 def _first_request_error(group: BaseExceptionGroup[LLMRequestError]) -> LLMRequestError:
