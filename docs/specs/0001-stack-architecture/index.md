@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-13
 **Status**: Accepted
+**Amended by**: [0011](../0011-rate-limit-retry-policy/index.md) (SDK retries are now 0; `build_llm_client` returns `RetryingLLMClient` over `AsyncOpenAI(max_retries=0)`; the semaphore moves into `RateLimiter`; `sdk_max_retries` removed; where this spec's text below differs from 0011, 0011 governs)
 
 ## Summary
 

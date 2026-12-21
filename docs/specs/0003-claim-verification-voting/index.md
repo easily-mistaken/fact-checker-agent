@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-15
 **Status**: Accepted
+**Amended by**: [0011](../0011-rate-limit-retry-policy/index.md) (one client call per vote with retries in the client; `BAD_OUTPUT_RETRIES` removed; AC-7 cap now enforced by the limiter; AC-8 and AC-9 amended by 0011 AC-11; where this spec's text below differs from 0011, 0011 governs)
 
 ## Summary
 
@@ -325,7 +326,7 @@ Skateboard: slice 1 (steps 1 to 5) is a thin but complete `factcheck verify` you
 - [ ] M1 (#7): measure vote agreement and accuracy by agreement level. If agreement is almost always unanimous, test a `verify@v2`, temperature, or adaptive voting, and compare self reported confidence against agreement.
 - [ ] #8 (data model): add `sample_idx`, `status`, `attempts`, `error_type`, `error` to `votes`, and `agreement`, `confidence`, `justification` to claims, with a unique `(claim_id, sample_idx)`.
 - [ ] #10 (resumable worker): resume a `failed` claim by running only its failed votes, then tallying again.
-- [ ] #12 (retry policy): replace `BAD_OUTPUT_RETRIES` and the error classification in `_vote` with the shared policy, keeping the outcome rules in AC-4 and AC-9.
+- [x] #12 (retry policy, done in [0011](../0011-rate-limit-retry-policy/index.md)): replace `BAD_OUTPUT_RETRIES` and the error classification in `_vote` with the shared policy, keeping the outcome rules in AC-4 and AC-9.
 - [ ] #5 (report): consume `VerificationResult.totals` directly as the synth totals, and show `failed` claims in the report instead of hiding them.
 - [ ] M4: cross model voting extends `VerifyStep` to a model list; `Vote.model` already records which model cast each vote.
 

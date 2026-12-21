@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-16
 **Status**: Accepted
+**Amended by**: [0011](../0011-rate-limit-retry-policy/index.md) (AC-5: the judge retries only an invalid answer, so the `LLMBadOutput` retry and its error text message are gone; `LLMBadOutput` is retried by the client; where this spec's text below differs from 0011, 0011 governs)
 
 ## Summary
 
