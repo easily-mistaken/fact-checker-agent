@@ -30,6 +30,7 @@ from chaos_support import (
     check_run,
     failure_message,
     json_log_problems,
+    ok_vote_counts,
     read_call_log,
     snapshot,
     stored_ok_votes,
@@ -131,6 +132,20 @@ def wait_until(condition: Callable[[], bool], timeout_s: float) -> bool:
     return condition()
 
 
+def failed_votes(raw: Engine, article_id: str) -> int:
+    """Failed votes stored for an article: a victim's vote that ran out of retries can block a count based stage."""
+    with raw.connect() as conn:
+        return int(
+            conn.execute(
+                text(
+                    "SELECT count(*) FROM votes v JOIN claims c ON c.id = v.claim_id"
+                    " WHERE c.article_id = :id AND v.status = 'failed'"
+                ),
+                {"id": article_id},
+            ).scalar_one()
+        )
+
+
 def all_finished(raw: Engine, articles: list[ChaosArticle]) -> bool:
     with raw.connect() as conn:
         statuses = conn.execute(
@@ -166,7 +181,11 @@ class KillRun:
                 STAGE_TIMEOUT_S,
             )
         if not reached:
-            self.problems.append(f"AC-6: {victim.worker_id} never reached its kill stage ({label})")
+            stored = ok_vote_counts(self.raw, article.id)
+            self.problems.append(
+                f"AC-6: {victim.worker_id} never reached its kill stage ({label}): ok votes per claim {stored},"
+                f" failed votes {failed_votes(self.raw, article.id)}"
+            )
             return None
         if victim.popen.poll() is None:
             os.kill(victim.popen.pid, signal.SIGKILL)

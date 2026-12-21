@@ -1,7 +1,7 @@
 # 0012. Fault injection suite: seeded in process chaos runs plus real SIGKILL runs
 
 **Date**: 2026-12-21
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 

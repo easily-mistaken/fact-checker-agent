@@ -23,7 +23,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 10 | Resumable pipeline worker | Release 3 | done |
 | 11 | Article API | Release 3 | done |
 | 12 | Rate limit & retry policy | Release 4 | done |
-| 13 | Fault injection suite | Release 4 | in-progress |
+| 13 | Fault injection suite | Release 4 | done |
 | 14 | Design system & UI foundation | Release 5 | planned |
 | 15 | Live verdict stream | Release 5 | planned |
 | 16 | Fact check results page | Release 5 | planned |
@@ -190,7 +190,7 @@ spec [0011](../specs/0011-rate-limit-retry-policy/index.md) · code in [src/fact
 - [x] Verify it: `/check verify rate limit & retry policy`
 - [x] Test it: `/test rate limit & retry policy`
 
-### 13. Fault injection suite · in-progress
+### 13. Fault injection suite · done
 Repeatable chaos runs: random 429s, timeouts, `kill -9` of a worker mid article, and duplicate delivery. This is the proof that the harness is correct.
 **Done when:** under every injected fault, every article still finishes correctly, there are no duplicate votes, and already verified claims are not run again after a crash.
 spec [0012](../specs/0012-fault-injection-suite/index.md) · code in [tests/db/chaos/](../../tests/db/chaos/)
@@ -200,8 +200,8 @@ spec [0012](../specs/0012-fault-injection-suite/index.md) · code in [tests/db/c
   - [x] Store faults and duplicate delivery: janitor, write recorder, AC-7 snapshots on abandon, the rendezvous (AC-4, AC-5, AC-7)
   - [x] Oracle self tests: broken `vote_tasks`, verdict flipping fake (AC-12)
   - [x] SIGKILL layer: `chaos_worker.py`, the four kill scenarios, snapshot shapes, `chaos` marker and CI step (AC-6, AC-7, AC-10, AC-11)
-- [ ] Verify it: `/check verify fault injection suite`
-- [ ] Test it: `/test fault injection suite`
+- [x] Verify it: `/check verify fault injection suite`
+- [x] Test it: `/test fault injection suite`
 
 ## Release 5: Demo UI (M7)
 

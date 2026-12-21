@@ -21,7 +21,16 @@ def main(argv: list[str]) -> int:
     from collections import Counter
 
     import structlog
-    from chaos_support import FaultLog, FaultPlan, FaultyLLM, FileCallLog, HoldGate, chaos_fake, chaos_settings
+    from chaos_support import (
+        VICTIM_LLM_ATTEMPTS,
+        FaultLog,
+        FaultPlan,
+        FaultyLLM,
+        FileCallLog,
+        HoldGate,
+        chaos_fake,
+        chaos_settings,
+    )
     from sqlalchemy.engine import make_url
 
     from factcheck.db.store import PostgresStore
@@ -57,7 +66,9 @@ def main(argv: list[str]) -> int:
         wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
         logger_factory=structlog.PrintLoggerFactory(sys.stderr),
     )
-    settings = chaos_settings(args.database_url)
+    counts_votes = args.hold_claims is not None or args.hold_after is not None
+    # A victim killed at a count of ok votes must not lose a vote to exhausted retries, or its stage never comes.
+    settings = chaos_settings(args.database_url, llm_max_attempts=VICTIM_LLM_ATTEMPTS if counts_votes else None)
     gate = HoldGate(
         die_on=args.die_on, hold_claims=args.hold_claims, hold_partial=args.hold_partial, hold_after=args.hold_after
     )

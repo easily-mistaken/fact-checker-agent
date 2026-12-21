@@ -42,8 +42,20 @@ _STORED_VERDICT: dict[LLMVerdict, Verdict] = {
 }
 
 
-def chaos_settings(url: str) -> Settings:
+VICTIM_LLM_ATTEMPTS = 10
+"""LLM requests per call for a victim whose kill stage counts ok votes (the most `LLMConfig` allows).
+
+With the default 4, a vote faulted 4 times in a row is stored as failed (about 1 in 10,000 requests at a 10
+percent fault rate), and a stage of "c*k + p ok votes" can then never arrive. With 10 it is about 1 in 10^10.
+Survivors keep the default, so failed votes and their re-votes stay exercised.
+"""
+
+
+def chaos_settings(url: str, *, llm_max_attempts: int | None = None) -> Settings:
     """The settings every chaos worker runs with: millisecond retries, a 1 s heartbeat, a limiter that never paces."""
+    llm = LLMConfig(backoff_base_s=0.005, backoff_max_s=0.02, rpm=100_000, tpm=100_000_000)
+    if llm_max_attempts is not None:
+        llm = llm.model_copy(update={"max_attempts": llm_max_attempts})
     # `_env_file` is a real pydantic-settings init argument that Pyright's model signature does not know.
     return Settings(
         _env_file=None,  # pyright: ignore[reportCallIssue]
@@ -51,7 +63,7 @@ def chaos_settings(url: str) -> Settings:
         db_pool_size=POOL_SIZE,
         queue=QueueConfig(lease_s=60, heartbeat_s=1, poll_interval_s=0.01, max_attempts=10),
         worker=WorkerConfig(retry_base_s=0.01, retry_max_s=0.05),
-        llm=LLMConfig(backoff_base_s=0.005, backoff_max_s=0.02, rpm=100_000, tpm=100_000_000),
+        llm=llm,
     )
 
 
@@ -304,12 +316,23 @@ class FileCallLog:
 
 
 def read_call_log(path: Path) -> list[CallEntry]:
+    """Every entry in a call log. A torn last line (the process was killed mid write) is skipped.
+
+    Only the last line can be torn, and it is skipped the same way at a snapshot's mark and in the final read,
+    so the marks stay consistent. A broken line anywhere else is real corruption and still raises.
+    """
     if not path.exists():
         return []
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     entries: list[CallEntry] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            entries.append(CallEntry(**json.loads(line)))
+    for i, line in enumerate(lines):
+        try:
+            fields = json.loads(line)
+        except json.JSONDecodeError:
+            if i == len(lines) - 1:
+                break
+            raise
+        entries.append(CallEntry(**fields))
     return entries
 
 
@@ -470,16 +493,21 @@ class Snapshot:
     """One article's state right after a kill or a janitor expiry (AC-7). `mark` is the call log length then."""
 
     article: ChaosArticle
-    ok_counts: tuple[int, ...] | None
-    """Ok votes per claim, by claim index; `None` when no extraction was stored."""
+    ok_samples: tuple[frozenset[int], ...] | None
+    """The sample indexes with an ok vote, per claim by claim index; `None` when no extraction was stored."""
     tallied: int
     report: bool
     mark: int
     label: str
 
     @property
+    def ok_counts(self) -> tuple[int, ...] | None:
+        """Ok votes per claim, by claim index; `None` when no extraction was stored."""
+        return None if self.ok_samples is None else tuple(len(s) for s in self.ok_samples)
+
+    @property
     def extraction_stored(self) -> bool:
-        return self.ok_counts is not None
+        return self.ok_samples is not None
 
     def describe(self) -> str:
         counts = "no extraction" if self.ok_counts is None else f"ok votes {list(self.ok_counts)}"
@@ -489,7 +517,8 @@ class Snapshot:
         )
 
 
-def ok_vote_counts(raw: Engine, article_id: str) -> tuple[int, ...] | None:
+def ok_vote_samples(raw: Engine, article_id: str) -> tuple[frozenset[int], ...] | None:
+    """The sample indexes holding an ok vote, per claim by claim index; `None` when no extraction is stored."""
     with raw.connect() as conn:
         stored = (
             conn.execute(text("SELECT 1 FROM extractions WHERE article_id = :id"), {"id": article_id}).first()
@@ -499,12 +528,17 @@ def ok_vote_counts(raw: Engine, article_id: str) -> tuple[int, ...] | None:
             return None
         rows = conn.execute(
             text(
-                "SELECT c.idx, count(v.claim_id) FILTER (WHERE v.status = 'ok') FROM claims c"
+                "SELECT c.idx, coalesce(array_agg(v.sample_idx) FILTER (WHERE v.status = 'ok'), '{}') FROM claims c"
                 " LEFT JOIN votes v ON v.claim_id = c.id WHERE c.article_id = :id GROUP BY c.idx ORDER BY c.idx"
             ),
             {"id": article_id},
         ).all()
-    return tuple(int(count) for _, count in rows)
+    return tuple(frozenset(int(i) for i in samples) for _, samples in rows)
+
+
+def ok_vote_counts(raw: Engine, article_id: str) -> tuple[int, ...] | None:
+    samples = ok_vote_samples(raw, article_id)
+    return None if samples is None else tuple(len(s) for s in samples)
 
 
 def stored_ok_votes(raw: Engine, article_id: str) -> int:
@@ -513,7 +547,7 @@ def stored_ok_votes(raw: Engine, article_id: str) -> int:
 
 
 def snapshot(raw: Engine, article: ChaosArticle, *, mark: int, label: str) -> Snapshot:
-    counts = ok_vote_counts(raw, article.id)
+    samples = ok_vote_samples(raw, article.id)
     with raw.connect() as conn:
         tallied = conn.execute(
             text("SELECT count(*) FROM claims WHERE article_id = :id AND status = 'verified'"), {"id": article.id}
@@ -521,7 +555,7 @@ def snapshot(raw: Engine, article: ChaosArticle, *, mark: int, label: str) -> Sn
         report = (
             conn.execute(text("SELECT 1 FROM reports WHERE article_id = :id"), {"id": article.id}).first() is not None
         )
-    return Snapshot(article=article, ok_counts=counts, tallied=int(tallied), report=report, mark=mark, label=label)
+    return Snapshot(article=article, ok_samples=samples, tallied=int(tallied), report=report, mark=mark, label=label)
 
 
 def _votes_of(raw: Engine, claim_ids: Sequence[Any]) -> dict[str, list[Vote]]:
@@ -613,10 +647,13 @@ def _check_article(raw: Engine, article: ChaosArticle, k: int) -> list[str]:
 def _check_snapshot(snap: Snapshot, calls: Sequence[CallEntry], k: int) -> list[str]:
     """AC-7: after the snapshot, no claim is paid for past k, and an extraction stored then is never redone.
 
-    A claim counts the distinct samples answered after the snapshot, which must be at most k minus its ok votes
-    then. Two answers to one owed sample are not a re-verification: an abandon cancels votes in flight, so a
-    later attempt pays again for answers never stored, and duplicate delivery (AC-4) has both workers ask for
-    the same owed sample. Asking for a sample that was already stored always pushes the count past the limit.
+    Two rules per claim. No answered request may name a sample that held an ok vote at the snapshot: that is a
+    re-verification, whatever happened to the other samples. And the distinct samples answered after it are at
+    most k minus its ok votes then (this bounds requests whose sample is unknown).
+
+    Two answers to one owed sample are tolerated by design, not a re-verification: an abandon cancels votes in
+    flight, so a later attempt pays again for answers never stored, and duplicate delivery (AC-4) has both
+    workers ask for the same owed sample. So paying twice for an owed sample is not caught here.
     """
     problems: list[str] = []
     later = calls[snap.mark :]
@@ -628,8 +665,16 @@ def _check_snapshot(snap: Snapshot, calls: Sequence[CallEntry], k: int) -> list[
                 f"AC-7: article {article.index} was extracted again after {snap.label}: {len(redone)} requests"
             )
     for idx, claim in enumerate(article.sentences):
-        had = 0 if snap.ok_counts is None else snap.ok_counts[idx]
+        stored = frozenset[int]() if snap.ok_samples is None else snap.ok_samples[idx]
+        had = len(stored)
         answered = [c for c in later if c.step == "verify" and c.key == claim and c.outcome == "answered"]
+        reasked = sorted({c.sample_idx for c in answered if c.sample_idx in stored})
+        if reasked:
+            problems.append(
+                f"AC-7: article {article.index} claim {idx} was verified again after {snap.label}: samples"
+                f" {reasked} already held ok votes"
+            )
+            continue
         # A request without a known sample counts on its own, so an unknown never hides a repeat.
         samples = {c.sample_idx if c.sample_idx is not None else f"unknown {i}" for i, c in enumerate(answered)}
         if len(samples) > k - had:
