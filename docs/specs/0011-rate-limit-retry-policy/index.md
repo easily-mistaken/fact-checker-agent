@@ -1,7 +1,7 @@
 # 0011. One shared rate limit and retry policy for every LLM call
 
 **Date**: 2026-12-20
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 

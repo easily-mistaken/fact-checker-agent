@@ -22,7 +22,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 9 | Job queue & outbox | Release 3 | done |
 | 10 | Resumable pipeline worker | Release 3 | done |
 | 11 | Article API | Release 3 | done |
-| 12 | Rate limit & retry policy | Release 4 | in-progress |
+| 12 | Rate limit & retry policy | Release 4 | done |
 | 13 | Fault injection suite | Release 4 | planned |
 | 14 | Design system & UI foundation | Release 5 | planned |
 | 15 | Live verdict stream | Release 5 | planned |
@@ -177,7 +177,7 @@ spec [0010](../specs/0010-article-api/index.md) · code in [src/factcheck/api/](
 
 ## Release 4: Hardened (M3)
 
-### 12. Rate limit & retry policy · in-progress
+### 12. Rate limit & retry policy · done
 One shared policy for every LLM call: semaphore sized from the provider's RPM and TPM limits, exponential backoff with jitter, `Retry-After` respected, capped attempts, one retry on malformed output. Sized for the 1,200 call peak burst.
 **Done when:** a burst of 20 articles completes without exceeding the configured limit, and 429s, timeouts, and bad JSON each recover or fail cleanly as the brief's failure table says.
 spec [0011](../specs/0011-rate-limit-retry-policy/index.md) · code in [src/factcheck/llm/](../../src/factcheck/llm/)
