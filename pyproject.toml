@@ -74,10 +74,11 @@ venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not live'"
+addopts = "-m 'not live and not chaos'"
 markers = [
     "live: calls the real OpenAI API (needs OPENAI_API_KEY); run with `uv run pytest -m live`",
     "db: needs Postgres at FACTCHECK_TEST_DATABASE_URL (`docker compose up -d`); skipped when unset",
+    "chaos: kills real worker processes with SIGKILL (spec 0012); run with `uv run pytest -m chaos`",
 ]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

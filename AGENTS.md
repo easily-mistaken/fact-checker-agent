@@ -34,8 +34,10 @@ uv run factcheck worker           # work queued articles until SIGTERM or Ctrl+C
 uv run factcheck serve            # HTTP API on 127.0.0.1:8000 until SIGTERM (--host, --port, or FACTCHECK_API__*; no LLM calls; run workers beside it; OpenAPI at /docs; exit 2 bad config, 1 store failure)
 uv run factcheck db upgrade       # apply Alembic migrations to FACTCHECK_DATABASE_URL (db current prints the revision; exit 2 bad config, 1 connection/migration failure)
 uv run alembic revision --autogenerate -m "..."  # new migration after editing db/schema.py (alembic.ini holds no URL)
-uv run pytest                     # offline tests (live tests excluded; db tests skip unless FACTCHECK_TEST_DATABASE_URL is set)
+uv run pytest                     # offline tests (live and chaos tests excluded; db tests skip unless FACTCHECK_TEST_DATABASE_URL is set)
 uv run pytest -m live             # live OpenAI tests (paid)
+uv run pytest -m chaos            # fault injection SIGKILL layer: real worker processes killed mid article (spec 0012; POSIX only; its own CI step)
+uv run pytest tests/db/chaos --chaos-seed 3   # replay one chaos seed; --chaos-runs M runs M seeds from it (default: seeds 1 to 5 in process, 1 for -m chaos)
 uv run ruff check . && uv run ruff format .   # lint + format
 uv run pyright                    # strict typecheck
 uv run pre-commit install         # once per clone: hooks run ruff + pyright on commit
@@ -67,6 +69,7 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title/index.md`.
 - Suppressions: `# pyright: ignore[<rule>]` / `# noqa: <rule>` only with the rule named and a comment saying why; never a bare ignore.
 - Logging: structlog only; bind `article_id`, `claim_id`, `prompt_id`, `model` via `structlog.contextvars`. Never log a lease token.
 - Tests: pytest + pytest-asyncio, unit and integration, offline via `FakeLLMClient`; real API calls only in `tests/live/` marked `live`; Postgres tests in `tests/db/` marked `db`, run against `FACTCHECK_TEST_DATABASE_URL` (never the dev database) and skipped when it is unset; they move time by raw SQL on one row (`expire_lease`, `make_available` in `tests/db/db_support.py`), never by sleeping. LLM pacing and retry tests run on `VirtualClock` (`tests/unit/llm_support.py`), never real sleeps.
+- Fault injection suite ([spec 0012](docs/specs/0012-fault-injection-suite/index.md)): `tests/db/chaos/` runs the real worker under seeded faults and checks it with an oracle that reads only stored rows and the call log. It is the one scoped exception to the `VirtualClock` rule: chaos retries really wait a few milliseconds, because it proves correctness, not timing (spec 0011's tests keep proving timing). Lease time there still moves only by raw SQL on one row (`expire_lease_if_owned`). Chaos conventions: [tests/db/chaos/AGENTS.md](tests/db/chaos/AGENTS.md).
 - Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`).
 
 ## Git
@@ -92,5 +95,6 @@ MCP servers: openai-docs (recommended, `claude mcp add --scope user --transport 
 
 - [src/factcheck/worker/AGENTS.md](src/factcheck/worker/AGENTS.md): the resumable pipeline worker (resume from stored rows, failure policy, heartbeat, shutdown)
 - [src/factcheck/api/AGENTS.md](src/factcheck/api/AGENTS.md): the article API (routes, error mapping, body limit, request log, app wiring)
+- [tests/db/chaos/AGENTS.md](tests/db/chaos/AGENTS.md): the fault injection suite (seeded faults, the oracle, duplicate delivery staging, SIGKILL victims)
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._
