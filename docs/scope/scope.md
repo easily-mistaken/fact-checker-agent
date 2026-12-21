@@ -188,7 +188,7 @@ spec [0011](../specs/0011-rate-limit-retry-policy/index.md) · code in [src/fact
   - [x] Limits slice: per model FIFO sliding window limiter, cooldown, uncharged 429s, virtual time on the fake (AC-6 to AC-10)
   - [x] Logs and proof: `llm.*` events, 20 article burst and failure tests on virtual time (AC-15 to AC-17)
 - [x] Verify it: `/check verify rate limit & retry policy`
-- [ ] Test it: `/test rate limit & retry policy`
+- [x] Test it: `/test rate limit & retry policy`
 
 ### 13. Fault injection suite · needs a decision
 Repeatable chaos runs: random 429s, timeouts, `kill -9` of a worker mid article, and duplicate delivery. This is the proof that the harness is correct.

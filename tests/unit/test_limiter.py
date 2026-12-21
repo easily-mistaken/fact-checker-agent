@@ -1,15 +1,16 @@
 """`RateLimiter` on virtual time: windows, FIFO admission, the in flight cap, cooldowns (spec 0011, AC-6 to AC-9)."""
 
 import asyncio
+import math
 from collections.abc import Coroutine
 from typing import Any
 
 import pytest
-from llm_support import VirtualClock, messages, policy
+from llm_support import VirtualClock, debug_level, messages, policy
 from structlog.testing import capture_logs
 
 from factcheck.config import LLMConfig, ModelLimits
-from factcheck.llm.client import LLMRateLimited
+from factcheck.llm.client import LLMRateLimited, Message
 from factcheck.llm.fake import FakeCall, FakeLLMClient, Outcome, fake_result
 from factcheck.llm.limiter import RateLimiter, estimate_tokens
 from factcheck.llm.retry import RetryingLLMClient
@@ -241,3 +242,87 @@ def test_limits_come_from_the_config_per_model() -> None:
     lim = RateLimiter.from_config(config)
     assert lim.max_in_flight == config.max_in_flight
     assert config.limits_for("fast") == (50, 1000)
+
+
+def test_estimate_tokens_counts_every_message() -> None:
+    # covers: AC-7 (all message contents, rounded up, plus the output cap)
+    msgs = [Message(role="system", content="s" * 10), Message(role="user", content="u" * 3)]
+    assert estimate_tokens(msgs, 50) == 4 + 50
+
+
+async def test_a_cooldown_that_starts_while_waiting_on_the_semaphore_still_holds() -> None:
+    # covers: AC-7 step 4, AC-8 (check again after the semaphore; give the slot back while cooling down)
+    vc = VirtualClock()
+    lim = limiter(vc, max_in_flight=1)
+
+    async def cool_a_at_5() -> None:
+        await vc.sleep(5.0)
+        lim.start_cooldown("a", 20.0)
+
+    async def later(model: str, start: float) -> float:
+        await vc.sleep(start)
+        return await send(lim, vc, model, 1)
+
+    # a1 holds the one slot until t = 10; a2 waits on it from t = 1; b waits on it from t = 6.
+    times = await vc.run(gather(send(lim, vc, "a", 1, hold_s=10.0), later("a", 1.0), later("b", 6.0), cool_a_at_5()))
+    assert times[:3] == [0.0, 25.0, 10.0]
+    assert lim.in_flight_peak == 1
+
+
+def test_a_shorter_cooldown_never_shortens_a_longer_one() -> None:
+    # covers: AC-9 (cooldown_until = max(current, now + s); the start time stays while it runs)
+    vc = VirtualClock()
+    lim = limiter(vc)
+    with capture_logs() as logs:
+        lim.start_cooldown("m", 10.0)
+        vc.now = 2.0
+        lim.start_cooldown("m", 3.0)  # until 5, inside the running cooldown until 10: no change, no log
+        vc.now = 4.0
+        lim.start_cooldown("m", 8.0)  # until 12: extends it, logs again, keeps the start time
+    assert lim.cooldown_started_at("m") == 0.0
+    assert [e["cooldown_s"] for e in logs if e["event"] == "llm.cooldown"] == [10.0, 8.0]
+
+
+async def test_a_new_cooldown_after_expiry_gets_a_new_start_time() -> None:
+    # covers: AC-9 (cooldown_started_at moves only when the model was not cooling down)
+    vc = VirtualClock()
+    lim = limiter(vc)
+    lim.start_cooldown("m", 5.0)
+    vc.now = 7.0
+    lim.start_cooldown("m", 5.0)
+    assert lim.cooldown_started_at("m") == 7.0
+    assert await vc.run(send(lim, vc, "m", 1)) == 12.0
+
+
+def test_a_model_that_never_cooled_down_has_no_start_time() -> None:
+    # covers: AC-6 (so every 429 on it is charged)
+    assert limiter(VirtualClock()).cooldown_started_at("never") == -math.inf
+
+
+async def test_a_cooldown_on_one_model_leaves_others_alone() -> None:
+    # covers: AC-9
+    vc = VirtualClock()
+    lim = limiter(vc)
+    lim.start_cooldown("a", 30.0)
+    assert await vc.run(gather(send(lim, vc, "b", 1), send(lim, vc, "a", 1))) == [0.0, 30.0]
+
+
+async def test_throttled_is_logged_only_for_waits_of_a_second_or_more() -> None:
+    # covers: AC-15 (debug, waited_ms from entering acquire to the stamp, only at 1000 ms or more)
+    vc = VirtualClock()
+    lim = limiter(vc)
+    with debug_level(), capture_logs() as logs:
+        lim.start_cooldown("short", 0.5)
+        lim.start_cooldown("long", 1.5)
+        await vc.run(gather(send(lim, vc, "short", 1), send(lim, vc, "long", 1), send(lim, vc, "free", 1)))
+    throttled = [e for e in logs if e["event"] == "llm.throttled"]
+    assert [(e["waited_ms"], e["log_level"]) for e in throttled] == [(1500, "debug")]
+
+
+async def test_the_send_log_is_kept_only_when_asked() -> None:
+    # covers: AC-8 (production never keeps it)
+    vc = VirtualClock()
+    lim = RateLimiter(max_in_flight=2, limits_for=lambda _m: (10, 1000), clock=vc.clock, sleep=vc.sleep)
+    await vc.run(send(lim, vc, "m", 1))
+    assert lim.send_log == []
+    assert lim.in_flight_peak == 1

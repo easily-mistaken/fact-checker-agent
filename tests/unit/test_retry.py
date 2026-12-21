@@ -5,6 +5,7 @@ import math
 
 import pytest
 from llm_support import VirtualClock, messages, policy
+from pydantic import ValidationError
 
 from factcheck.config import LLMConfig
 from factcheck.llm.client import (
@@ -229,3 +230,82 @@ async def test_cancel_during_the_retry_sleep_propagates_and_holds_no_slot() -> N
     )
     assert result.attempts == 1
     assert math.isclose(vc.now, 10.0)
+
+
+def test_a_zero_retry_after_waits_only_the_jitter() -> None:
+    # covers: AC-5 (Retry-After of 0 is still a Retry-After: no minimum pause, cooldown of 0)
+    assert decide(LLMRateLimited("429", retry_after=0.0), rand=0.5) == Retry(0.5, cooldown_s=0.0)
+
+
+def test_a_refusal_still_gets_its_retry_after_a_bad_output_retry() -> None:
+    # covers: AC-5 (each one time kind has its own retry)
+    assert decide(LLMRefused("no"), retried=frozenset({"bad_output"})) == Retry(0.0, kind="refused")
+
+
+async def test_bad_output_then_refusal_then_ok_takes_three_attempts() -> None:
+    # covers: AC-4, AC-6
+    assert (await complete(scripted(LLMBadOutput("json"), LLMRefused("no"), OK), VirtualClock())).attempts == 3
+
+
+async def test_a_429_without_retry_after_cools_the_model_for_at_least_the_base() -> None:
+    # covers: AC-5, AC-9 (a zero random draw cannot cancel the pause)
+    vc = VirtualClock()
+    fake = scripted(LLMRateLimited("429"), OK)
+    client = policy(fake, vc, rand=0.0)
+    await vc.run(
+        client.complete(
+            prompt_id="ping@v1",
+            messages=messages(),
+            schema=PingResult,
+            model="m",
+            reasoning_effort=None,
+            max_output_tokens=100,
+        )
+    )
+    assert [r.sent_at for r in client.limiter.send_log] == [0.0, 1.0]
+    assert client.limiter.cooldown_started_at("m") == 0.0
+
+
+async def test_the_returned_result_carries_the_inner_parsed_object_and_tokens() -> None:
+    # covers: AC-4 (only attempts changes; latency is the last request's)
+    result = await complete(scripted(LLMTimeout("t"), OK), VirtualClock())
+    assert (result.parsed, result.tokens_in, result.tokens_out, result.latency_ms) == (
+        OK.parsed,
+        OK.tokens_in,
+        OK.tokens_out,
+        OK.latency_ms,
+    )
+    assert OK.attempts == 1  # the inner result is not changed in place
+
+
+async def test_aclose_closes_the_inner_client() -> None:
+    # covers: AC-2
+    closed: list[bool] = []
+
+    class Inner(FakeLLMClient):
+        async def aclose(self) -> None:
+            closed.append(True)
+
+    client = policy(Inner({}), VirtualClock())
+    await client.aclose()
+    assert closed == [True]
+
+
+# The contract fields the wrapper fills in (AC-4).
+
+
+def test_attempts_default_to_one_request() -> None:
+    assert OK.attempts == 1
+    assert LLMTimeout("t").attempts == 1
+    assert LLMRateLimited("429", retry_after=1.5).attempts == 1
+
+
+def test_errors_accept_attempts_as_a_keyword() -> None:
+    err = LLMRateLimited("429", retry_after=1.5, prompt_id="p", model="m", raw_response="{}", attempts=3)
+    assert (err.attempts, err.retry_after, err.prompt_id, err.model, err.raw_response) == (3, 1.5, "p", "m", "{}")
+    assert LLMServerError("500", attempts=2).attempts == 2
+
+
+def test_a_result_needs_at_least_one_attempt() -> None:
+    with pytest.raises(ValidationError):
+        LLMResult[PingResult].model_validate(OK.model_dump() | {"attempts": 0})

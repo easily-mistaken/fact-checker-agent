@@ -7,7 +7,11 @@ ready task run until all are blocked, then jumps the clock to the earliest wake 
 import asyncio
 import heapq
 import itertools
-from collections.abc import Awaitable
+import logging
+from collections.abc import Awaitable, Generator
+from contextlib import contextmanager
+
+import structlog
 
 from factcheck.config import LLMConfig
 from factcheck.llm.client import Message
@@ -103,3 +107,14 @@ def window_violations(log: list[SendRecord], limits: dict[str, tuple[int, int]])
             if len(inside) > rpm or (tokens > tpm and len(inside) > 1):
                 problems.append(f"{model} at t={first.sent_at}: {len(inside)} sends, {tokens} tokens")
     return problems
+
+
+@contextmanager
+def debug_level() -> Generator[None]:
+    """Let debug events through for the block: an earlier CLI test may have set structlog to filter below info."""
+    saved = structlog.get_config()
+    structlog.configure(wrapper_class=structlog.make_filtering_bound_logger(logging.DEBUG))
+    try:
+        yield
+    finally:
+        structlog.configure(**saved)

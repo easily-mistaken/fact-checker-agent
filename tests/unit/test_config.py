@@ -282,3 +282,16 @@ def test_queue_needs_two_heartbeats_per_lease() -> None:
 def test_queue_rejects_out_of_range_values(queue: dict[str, float]) -> None:
     with pytest.raises(ValidationError):
         make(queue=queue)
+
+
+def test_backoff_base_equal_to_max_is_allowed() -> None:
+    # covers: spec 0011 AC-1 (the validator refuses only base > max)
+    llm = make(llm={"backoff_base_s": 5, "backoff_max_s": 5}).llm
+    assert (llm.backoff_base_s, llm.backoff_max_s) == (5.0, 5.0)
+
+
+@pytest.mark.parametrize("field", [{"max_retry_after_s": 0}, {"backoff_base_s": 0}, {"timeout_s": -1}])
+def test_non_positive_waits_are_refused(field: dict[str, float]) -> None:
+    # covers: spec 0011 AC-1
+    with pytest.raises(ValidationError):
+        make(llm=field)

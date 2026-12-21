@@ -217,3 +217,22 @@ async def test_plain_429_stays_a_rate_limit() -> None:
     with pytest.raises(LLMRateLimited) as exc:
         await run(client)
     assert not isinstance(exc.value, LLMQuotaExceeded)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        None,
+        {"message": "Slow down.", "type": "insufficient_quota"},  # the type alone is not the quota code
+        {"message": "Slow down.", "type": "requests", "code": None},
+        "insufficient_quota",  # not an error object at all
+    ],
+    ids=["no_body", "type_only", "null_code", "string_body"],
+)
+async def test_only_the_quota_code_makes_a_429_a_quota_error(body: object) -> None:
+    # covers: spec 0011 AC-3 (a narrow match on the body code; everything else stays retryable)
+    client, _ = adapter(status_error(openai.RateLimitError, 429, {"retry-after": "3"}, body=body))
+    with pytest.raises(LLMRateLimited) as exc:
+        await run(client)
+    assert not isinstance(exc.value, LLMQuotaExceeded)
+    assert exc.value.retry_after == 3.0
