@@ -44,6 +44,23 @@ def expire_lease(raw: Engine, article_id: str) -> None:
     assert changed == 1, "no lease to expire"
 
 
+def expire_lease_if_owned(raw: Engine, article_id: str, worker_id: str) -> bool:
+    """Expire the lease only if `worker_id` still holds it. `False` (and no change) when it does not.
+
+    The chaos suite (spec 0012) races real workers, so a lease may already be gone (`done` and `requeue`
+    clear the owner); plain `expire_lease` would assert there.
+    """
+    with raw.begin() as conn:
+        changed = conn.execute(
+            text(
+                "UPDATE articles SET lease_expires_at = now() - interval '1 second'"
+                " WHERE id = :id AND lease_token IS NOT NULL AND lease_owner = :owner"
+            ),
+            {"id": article_id, "owner": worker_id},
+        ).rowcount
+    return changed == 1
+
+
 def make_available(raw: Engine, article_id: str) -> None:
     """Move one row's `available_at` into the past, as if its requeue delay had run out."""
     with raw.begin() as conn:

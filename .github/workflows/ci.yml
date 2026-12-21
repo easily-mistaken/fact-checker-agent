@@ -54,3 +54,7 @@ jobs:
       # `live` tests are excluded by default and need a paid OpenAI key. `db` tests use the service above.
       - name: Test
         run: uv run pytest
+
+      # The fault injection suite's SIGKILL layer (spec 0012): real worker processes killed mid article.
+      - name: Chaos
+        run: uv run pytest -m chaos
