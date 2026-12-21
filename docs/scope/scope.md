@@ -187,7 +187,7 @@ spec [0011](../specs/0011-rate-limit-retry-policy/index.md) · code in [src/fact
   - [x] Step cleanup and data: one call per vote, synth and judge drop bad output branches, `0003_vote_attempts` migration (AC-11 to AC-14)
   - [x] Limits slice: per model FIFO sliding window limiter, cooldown, uncharged 429s, virtual time on the fake (AC-6 to AC-10)
   - [x] Logs and proof: `llm.*` events, 20 article burst and failure tests on virtual time (AC-15 to AC-17)
-- [ ] Verify it: `/check verify rate limit & retry policy`
+- [x] Verify it: `/check verify rate limit & retry policy`
 - [ ] Test it: `/test rate limit & retry policy`
 
 ### 13. Fault injection suite · needs a decision
