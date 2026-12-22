@@ -41,7 +41,8 @@ export function StatusLine({ status, claimsDone = null, claimsTotal = null }: St
   return (
     <div role="status" className="flex flex-col gap-1" data-status={status}>
       <p className="m-0 flex flex-wrap items-baseline gap-3">
-        <span className="font-record text-label font-bold text-graphite uppercase">{status}</span>
+        <span className="font-record text-label font-bold text-graphite uppercase">{status}</span>{" "}
+        {/* the space keeps the two words apart for a screen reader; the gap only spaces them on screen */}
         <span className={`font-hand text-note ${status === "failed" ? "text-refuted" : "text-ink"}`}>
           {statusText(status, claimsDone, claimsTotal)}
         </span>

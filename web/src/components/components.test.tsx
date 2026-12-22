@@ -289,6 +289,17 @@ describe("StatusLine (AC-7)", () => {
     expect(statusText(status, done, total)).toBe(text);
   });
 
+  it.each([
+    ["queued", null, null, "queued checking…"],
+    ["verifying", 3, 8, "verifying checking… 3 of 8 claims done"],
+    ["done", null, null, "done checked"],
+    ["failed", null, null, "failed could not finish"],
+  ] as const)("announces %s as separate words, not run together", (status, done, total, words) => {
+    // The live region's text is what a screen reader reads; the flex gap spaces the words only on screen.
+    render(<StatusLine status={status} claimsDone={done} claimsTotal={total} />);
+    expect(screen.getByRole("status").textContent).toBe(words);
+  });
+
   it("is a live region with a pencil line only while checking", () => {
     const { container, rerender } = render(<StatusLine status="verifying" />);
     expect(screen.getByRole("status")).toHaveTextContent("verifying");

@@ -74,6 +74,41 @@ describe("the home page", () => {
   });
 });
 
+const INLINE = new Set(["SPAN", "A", "STRONG", "EM", "B", "I", "SMALL", "TIME", "CODE", "ABBR", "LABEL"]);
+
+/** Pairs of side by side inline pieces whose words touch: a screen reader reads them as one word. */
+function wordsRunTogether(root: HTMLElement): string[] {
+  const found: string[] = [];
+  for (const el of root.querySelectorAll("*")) {
+    const pieces = [...el.childNodes].filter((n) => (n.textContent ?? "") !== "");
+    for (let i = 0; i + 1 < pieces.length; i++) {
+      const [a, b] = [pieces[i], pieces[i + 1]];
+      const inline = (n: Node | undefined) =>
+        n !== undefined && (n.nodeType === Node.TEXT_NODE || INLINE.has(n.nodeName));
+      if (!inline(a) || !inline(b) || (a?.nodeType === Node.TEXT_NODE && b?.nodeType === Node.TEXT_NODE)) {
+        continue;
+      }
+      const [at, bt] = [a?.textContent ?? "", b?.textContent ?? ""];
+      if (/[\p{L}\p{N}…·.)]$/u.test(at) && /^[\p{L}\p{N}(-]/u.test(bt)) {
+        found.push(`"${at.slice(-20)}" + "${bt.slice(0, 20)}"`);
+      }
+    }
+  }
+  return found;
+}
+
+describe("words a screen reader reads (AC-8)", () => {
+  it.each(["/", "/design", "/nowhere"])("never run together at %s", (path) => {
+    const { container } = renderAt(path);
+    expect(wordsRunTogether(container)).toEqual([]);
+  });
+
+  it("names the masthead link with both of its words", () => {
+    renderAt("/");
+    expect(screen.getByRole("link", { name: "factcheck the editor's proof" })).toHaveAttribute("href", "/");
+  });
+});
+
 describe("axe (AC-9)", () => {
   it.each(["/", "/nowhere"])("finds nothing at %s in the paper theme", async (path) => {
     const { container } = renderAt(path);

@@ -19,7 +19,7 @@ export function PageShell({ children }: PageShellProps) {
       </a>
       <header className="mx-auto flex w-full max-w-6xl flex-wrap items-end justify-between gap-4 px-5 pt-8 pb-4 wide:px-8">
         <Link to="/" className="inline-flex min-h-11 items-baseline gap-3 text-ink no-underline">
-          <span className="font-print text-h2 font-semibold tracking-tight">factcheck</span>
+          <span className="font-print text-h2 font-semibold tracking-tight">factcheck</span>{" "}
           <span className="font-hand text-note text-graphite">the editor's proof</span>
         </Link>
         <nav aria-label="Main">

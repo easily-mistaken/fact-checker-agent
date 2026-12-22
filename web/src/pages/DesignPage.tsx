@@ -196,7 +196,7 @@ export function DesignPage() {
                 <span className="flex flex-col">
                   <code className="font-record text-label font-bold text-ink">
                     {name} <span className="font-normal text-graphite">{tokens[name] ?? ""}</span>
-                  </code>
+                  </code>{" "}
                   <span className="text-body text-graphite">{use}</span>
                 </span>
               </li>
@@ -219,7 +219,7 @@ export function DesignPage() {
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {SPACING.map((name) => (
               <li key={name} className="flex items-center gap-4">
-                <code className="w-28 font-record text-label text-ink">{name}</code>
+                <code className="w-28 font-record text-label text-ink">{name}</code>{" "}
                 <span aria-hidden="true" className="h-3 bg-graphite" style={{ width: `var(${name})` }} />
                 <span className="font-record text-label text-graphite">{tokens[name] ?? ""}</span>
               </li>

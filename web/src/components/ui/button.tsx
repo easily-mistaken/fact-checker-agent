@@ -13,7 +13,9 @@ export const buttonVariants = cva(
   [
     "relative inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md px-5",
     "font-record text-label font-bold uppercase select-none",
-    "transition-colors disabled:cursor-not-allowed disabled:text-graphite",
+    // Only the hover background eases, and only with motion allowed: a colour transition would also ease
+    // the focus ring in from the text colour (AC-8, AC-10).
+    "motion-safe:transition-[background-color] disabled:cursor-not-allowed disabled:text-graphite",
   ].join(" "),
   {
     variants: {

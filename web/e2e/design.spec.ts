@@ -88,6 +88,37 @@ test("a focused button shows a solid outline at least 3px wide", async ({ page }
   expect(outline.offset).toBe("4px");
 });
 
+test("a button's ring is stamp blue the moment it takes focus, and nothing on it animates under reduced motion", async ({
+  browser,
+}) => {
+  // AC-8 (the ring is --stamp-ink) and AC-10 (nothing animates with reduced motion). The secondary button
+  // is the one that matters: its text is --ink, so a ring colour transition would start from ink.
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    const page = await browser.newPage({ reducedMotion });
+    await page.goto("/design");
+    const button = page.getByRole("button", { name: "Try the sample" });
+    await button.scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Check this article" }).first().focus();
+    await page.keyboard.press("Tab");
+    await expect(button).toBeFocused();
+    const focused = await button.evaluate((el) => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--stamp-ink)";
+      document.body.append(probe);
+      const stampInk = getComputedStyle(probe).color;
+      probe.remove();
+      return { ring: getComputedStyle(el).outlineColor, stampInk, running: el.getAnimations().length };
+    });
+    expect(focused.ring, reducedMotion).toBe(focused.stampInk);
+    expect(focused.running, reducedMotion).toBe(0);
+    if (reducedMotion === "reduce") {
+      await button.hover();
+      expect(await button.evaluate((el) => el.getAnimations().length), "hover under reduced motion").toBe(0);
+    }
+    await page.close();
+  }
+});
+
 test("every focusable element shows the same 3px ring, 4px out, textareas included", async ({ page }) => {
   // AC-8 says every focusable element; this walks the whole tab order, so no element type can opt out.
   await page.goto("/design");
