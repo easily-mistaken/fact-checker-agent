@@ -56,6 +56,13 @@
       "source": "openai/skills",
       "sourceType": "github"
     },
+    "pnpm": {
+      "commit": "33347c73b1227a4e15ee653fc4d617ac2e820b86",
+      "computedHash": "fb4c2b0f98b1e651fb217f2070e3782f2fa58fd7d9fb2745e9fefaf945b8c60e",
+      "skillPath": "skills/pnpm/SKILL.md",
+      "source": "antfu/skills",
+      "sourceType": "github"
+    },
     "pydantic": {
       "commit": "06d0f39341721a983bd6ac931e3629d2006ed70d",
       "computedHash": "434540e43897b5ad8db567d7a77bd71ec0522e10134aaa23941050ca7ff7e1e7",
@@ -63,11 +70,25 @@
       "source": "pydantic/skills",
       "sourceType": "github"
     },
+    "react-router-declarative-mode": {
+      "commit": "33578aae4aa36a90c9f8f602105a1ccb0f4efe45",
+      "computedHash": "78be5e86612107430112a043ff0f501c5177db8f12ce5e069245442e891e11b8",
+      "skillPath": "skills/react-router-declarative-mode/SKILL.md",
+      "source": "remix-run/agent-skills",
+      "sourceType": "github"
+    },
     "scope": {
       "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
       "computedHash": "384dbf12c45824c6a4f676b954ce2fd9b9746fa714f781a25c567ef32400298e",
       "skillPath": "skills/scope/SKILL.md",
       "source": "jsmastery-pro/skills",
+      "sourceType": "github"
+    },
+    "shadcn": {
+      "commit": "b37b8de86abf8da35698ac8a0249118959330ed6",
+      "computedHash": "837ecde5b9364a0fd9b8c422c00476e7b3e962d94d6380d6a203d5b6913463ed",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn-ui/ui",
       "sourceType": "github"
     },
     "sync": {
@@ -89,6 +110,27 @@
       "computedHash": "dc731173401706ae12ce2e71d1b4b088149af9f0c5b7023301e11f0a16474380",
       "skillPath": "plugins/astral/skills/uv/SKILL.md",
       "source": "astral-sh/agent-plugins",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5b2570ca07db182833ba721f0f2c4482370a91a2d4b494050c3388fb8efe6a05",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vite": {
+      "commit": "33347c73b1227a4e15ee653fc4d617ac2e820b86",
+      "computedHash": "db9eea82d8bf6ce0f60a4a1d94a626c718df7d97160b5f1d5b150647e0c401b3",
+      "skillPath": "skills/vite/SKILL.md",
+      "source": "antfu/skills",
+      "sourceType": "github"
+    },
+    "vitest": {
+      "commit": "33347c73b1227a4e15ee653fc4d617ac2e820b86",
+      "computedHash": "bd95e41d66d76da9008893c9bc48c30f0a68f352cd2b00017767f5e4c129501d",
+      "skillPath": "skills/vitest/SKILL.md",
+      "source": "antfu/skills",
       "sourceType": "github"
     }
   },

@@ -24,7 +24,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 11 | Article API | Release 3 | done |
 | 12 | Rate limit & retry policy | Release 4 | done |
 | 13 | Fault injection suite | Release 4 | done |
-| 14 | Design system & UI foundation | Release 5 | planned |
+| 14 | Design system & UI foundation | Release 5 | in-progress |
 | 15 | Live verdict stream | Release 5 | planned |
 | 16 | Fact check results page | Release 5 | planned |
 
@@ -205,10 +205,18 @@ spec [0012](../specs/0012-fault-injection-suite/index.md) · code in [tests/db/c
 
 ## Release 5: Demo UI (M7)
 
-### 14. Design system & UI foundation · needs a decision
+### 14. Design system & UI foundation · in-progress
 A small visual language for the demo: verdict colours (supported, refuted, unverifiable) that pass contrast checks, type, spacing, and the few base components the results page needs.
 **Done when:** `design.md` covers colour, type, spacing, and components, and base components handle focus and keyboard.
-- [ ] Design it (spec): `/architect design system & UI foundation`
+spec [0013](../specs/0013-design-system-ui-foundation/index.md)
+- [x] Design it (spec): `/architect design system & UI foundation`
+- [ ] Build it: `/develop design system & UI foundation`
+  - [ ] Served skateboard: `web/` scaffold (pnpm, Node 24, Vite, React, TS strict, Biome, Vitest, Fontsource), tokens and marks CSS, a first `/design`, the dev proxy, and `factcheck serve` serving the build with its fallback rules (AC-4, AC-13 to AC-15, AC-17)
+  - [ ] The written system: `design.md`, token parity, contrast, and colour literal tests (AC-1 to AC-3)
+  - [ ] Components: `RoughShape`, `VoteTally`, labels, notes, `segmentArticle`, motion, then `Button`, `PasteBox`, `StatusLine`, `ClaimCard`, `UnplacedClaimNote`, `SummaryBox`, `Stamp`, `ProofLayout` (AC-5 to AC-8, AC-10, AC-11, AC-19)
+  - [ ] Proof and shipping: the full `/design` sample, axe and keyboard tests, the Playwright smoke test, pre-commit, the CI web job, and the Docker Node stage (AC-9, AC-12, AC-13, AC-15, AC-16, AC-18)
+- [ ] Verify it: `/check verify design system & UI foundation`
+- [ ] Test it: `/test design system & UI foundation`
 
 ### 15. Live verdict stream · needs a decision
 `GET /articles/{id}/events` streams status changes and each claim verdict as it lands, so the UI updates live instead of polling.
