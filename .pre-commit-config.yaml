@@ -22,3 +22,18 @@ repos:
         language: system
         types_or: [python, pyi]
         pass_filenames: false
+      # The web/ frontend (spec 0013): only when a file under web/ changes, so a Python only commit needs no Node.
+      - id: biome
+        name: biome (web)
+        entry: web/scripts/pre-commit.sh biome
+        language: system
+        files: ^web/
+        pass_filenames: false
+        require_serial: true
+      - id: tsc
+        name: tsc (web, strict)
+        entry: web/scripts/pre-commit.sh typecheck
+        language: system
+        files: ^web/
+        pass_filenames: false
+        require_serial: true

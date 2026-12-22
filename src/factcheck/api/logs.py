@@ -13,11 +13,21 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 log = structlog.get_logger()
 
 UNMATCHED = "unmatched"
+STATIC = "static"
+"""The label (and route name) for a built frontend file under `/assets` (spec 0013)."""
+SPA = "spa"
+"""The label (and route name) for the frontend fallback that answers `index.html` (spec 0013)."""
 
 
 def route_of(scope: Scope) -> str:
-    """The matched route's template, such as `/articles/{article_id}`, never the raw path."""
+    """The matched route's template, such as `/articles/{article_id}`, never the raw path.
+
+    The two frontend routes are labelled `static` and `spa` instead: their templates match any path.
+    """
     route: Any = scope.get("route")
+    name = getattr(route, "name", None)
+    if name in (STATIC, SPA):
+        return str(name)
     path = getattr(route, "path", None)
     return path if isinstance(path, str) else UNMATCHED
 

@@ -16,6 +16,7 @@ from factcheck.api.errors import install_error_handlers
 from factcheck.api.limits import BodyLimitMiddleware
 from factcheck.api.logs import RequestLogMiddleware
 from factcheck.api.schemas import ArticleResource, Health, SubmitRequest, SubmittedArticle, article_resource, submitted
+from factcheck.api.web import mount_web
 from factcheck.config import Settings
 from factcheck.pipeline.extract import ArticleInputError, canonical_article_text, validate_article
 from factcheck.store import ArticleNotFound, Store, StoreIntegrityError
@@ -154,6 +155,8 @@ def create_app(*, store: Store, settings: Settings) -> FastAPI:
     app.state.settings = settings
     install_error_handlers(app)
     app.include_router(router)
+    # After every API route (and FastAPI's /docs, /redoc, /openapi.json), so the fallback never shadows one.
+    mount_web(app, settings.api.web_dir)
     # Added last is outermost: the log wraps the body limit, so every 413 is logged with its real status.
     app.add_middleware(BodyLimitMiddleware, max_bytes=max_request_bytes(settings))
     app.add_middleware(RequestLogMiddleware)

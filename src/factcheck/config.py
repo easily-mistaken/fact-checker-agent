@@ -178,6 +178,9 @@ class ApiConfig(BaseModel):
     host: str = "127.0.0.1"
     """Interface to listen on. Localhost by default: the API has no auth (spec 0010, security model)."""
     port: int = Field(default=8000, ge=1, le=65535)
+    web_dir: Path = Path("web/dist")
+    """The built frontend `serve` hands out (spec 0013). A relative path is resolved against the working
+    directory once, when the app is built. Missing is fine: the API still runs and warns `api.web_missing`."""
 
 
 def _is_odd(value: int) -> int:

@@ -200,17 +200,18 @@ async def test_the_longest_article_in_escaped_multibyte_text_is_accepted(
 
 
 async def test_each_request_logs_one_line_with_route_and_article(client: httpx.AsyncClient) -> None:
-    # covers: AC-17
+    # covers: AC-17; spec 0013 AC-14 (an unknown path reaches the frontend fallback, logged `spa`; one under
+    # /articles is 404 JSON whether or not web/dist is built)
     aid = article_id_for(body(1))
     with capture_logs(processors=[structlog.contextvars.merge_contextvars]) as logs:
         await client.post("/articles", json={"body": body(1)})
         await client.get(f"/articles/{aid}")
-        await client.get("/nowhere")
+        await client.get("/articles/nowhere/else")
     requests = [e for e in logs if e["event"] == "api.request"]
     assert [(e["method"], e["route"], e["status_code"]) for e in requests] == [
         ("POST", "/articles", 202),
         ("GET", "/articles/{article_id}", 200),
-        ("GET", "unmatched", 404),
+        ("GET", "spa", 404),
     ]
     assert [e.get("article_id") for e in requests] == [aid, aid, None]
     assert all(isinstance(e["duration_ms"], int) for e in requests)
