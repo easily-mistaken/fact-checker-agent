@@ -1,0 +1,87 @@
+/* The page's global styles: Tailwind, the tokens, the marks, and the few rules every page shares. */
+
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./marks.css";
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--face-print);
+    font-size: var(--size-body);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--paper);
+    color: var(--ink);
+    overflow-wrap: break-word;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--face-print);
+    font-weight: var(--weight-heading);
+    line-height: var(--leading-tight);
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background: var(--stamp-ink);
+    color: var(--paper);
+  }
+
+  /* AC-8: every focusable element shows a solid 3px stamp ink ring, 4px out. */
+  :focus-visible {
+    outline: var(--focus-width) solid var(--stamp-ink);
+    outline-offset: var(--focus-offset);
+  }
+
+  /* The /design page's "focused" sample shows the same ring without real focus. */
+  [data-demo-focus] {
+    outline: var(--focus-width) solid var(--stamp-ink);
+    outline-offset: var(--focus-offset);
+  }
+
+  textarea:focus-visible {
+    outline-offset: 2px;
+  }
+}
+
+/* ProofLayout (AC-11): one column that stacks notes under their paragraph, two from 1024px. */
+.proof-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-4);
+}
+
+.proof-text {
+  max-width: var(--measure);
+}
+
+.proof-notes:empty {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .proof-grid {
+    grid-template-columns: minmax(0, var(--measure)) minmax(0, var(--margin-column));
+    column-gap: var(--space-7);
+    row-gap: var(--space-5);
+    align-items: start;
+  }
+
+  .proof-notes {
+    padding-inline-start: var(--space-5);
+    border-inline-start: 1px solid var(--rule);
+  }
+
+  .proof-notes:empty {
+    display: block;
+  }
+}
