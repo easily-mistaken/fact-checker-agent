@@ -47,10 +47,6 @@
     outline: var(--focus-width) solid var(--stamp-ink);
     outline-offset: var(--focus-offset);
   }
-
-  textarea:focus-visible {
-    outline-offset: 2px;
-  }
 }
 
 /* ProofLayout (AC-11): one column that stacks notes under their paragraph, two from 1024px. */

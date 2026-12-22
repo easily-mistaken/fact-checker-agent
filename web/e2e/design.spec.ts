@@ -88,6 +88,38 @@ test("a focused button shows a solid outline at least 3px wide", async ({ page }
   expect(outline.offset).toBe("4px");
 });
 
+test("every focusable element shows the same 3px ring, 4px out, textareas included", async ({ page }) => {
+  // AC-8 says every focusable element; this walks the whole tab order, so no element type can opt out.
+  await page.goto("/design");
+  const offenders: string[] = [];
+  let visited = 0;
+  for (let i = 0; i < 200; i++) {
+    await page.keyboard.press("Tab");
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (el === null || el === document.body) {
+        return null;
+      }
+      const s = getComputedStyle(el);
+      return {
+        what: `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 30)}"`,
+        style: s.outlineStyle,
+        width: Number.parseFloat(s.outlineWidth),
+        offset: s.outlineOffset,
+      };
+    });
+    if (ring === null) {
+      break;
+    }
+    visited++;
+    if (ring.style !== "solid" || ring.width < 3 || ring.offset !== "4px") {
+      offenders.push(`${ring.what}: ${ring.style} ${ring.width}px offset ${ring.offset}`);
+    }
+  }
+  expect(visited).toBeGreaterThan(30);
+  expect(offenders).toEqual([]);
+});
+
 test("a mark set to wrap follows both lines", async ({ page }) => {
   await page.goto("/design");
   const rects = await page.locator("[data-testid=wrapping-mark] .mark").evaluate((el) => el.getClientRects().length);
