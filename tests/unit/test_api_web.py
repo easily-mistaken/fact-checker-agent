@@ -9,9 +9,11 @@ import pytest
 from api_support import AID, DownStore
 from structlog.testing import capture_logs
 from structlog.typing import EventDict
+from typer.testing import CliRunner
 
 from factcheck.api.app import create_app
 from factcheck.api.web import ASSET_CACHE, CSP, NOT_BUILT, prefers_json
+from factcheck.cli import app as cli_app
 from factcheck.config import ApiConfig, Settings
 from factcheck.store import StoreUnavailable
 
@@ -93,6 +95,15 @@ async def test_an_asset_path_out_of_web_dir_is_404(site: httpx.AsyncClient) -> N
     request.url = request.url.copy_with(raw_path=b"/assets/%2e%2e/%2e%2e/secret.txt")
     response = await site.send(request)
     assert response.status_code == 404
+
+
+async def test_a_directory_inside_assets_is_404_not_a_listing(built: Path) -> None:
+    # covers: AC-14 (only a regular file is served from /assets)
+    (built / "assets" / "chunks").mkdir()
+    async with _client(built) as client:
+        response = await client.get("/assets/chunks")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
 
 
 # --- The page fallback ---
@@ -205,6 +216,46 @@ async def test_a_dir_without_index_counts_as_missing(tmp_path: Path) -> None:
             root = await client.get("/")
     assert [e["event"] for e in logs if e["event"] == "api.web_missing"] == ["api.web_missing"]
     assert root.json() == {"detail": NOT_BUILT}
+
+
+async def test_a_build_removed_after_start_answers_not_built(built: Path) -> None:
+    # covers: AC-14 (index.html is checked per request, so a rebuild in progress never serves a stale page)
+    async with _client(built) as client:
+        before = await client.get("/design")
+        (built / "index.html").unlink()
+        after = await client.get("/design")
+    assert before.status_code == 200
+    assert after.status_code == 404
+    assert after.json() == {"detail": NOT_BUILT}
+
+
+def test_serve_flags_keep_the_configured_web_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # covers: AC-14 (--host and --port override only host and port; FACTCHECK_API__WEB_DIR survives)
+    import uvicorn
+
+    import factcheck.api.app as app_module
+
+    web_dirs: list[Path] = []
+    real_create_app = app_module.create_app
+
+    def spy_create_app(*, store: DownStore, settings: Settings) -> object:
+        web_dirs.append(settings.api.web_dir)
+        return real_create_app(store=store, settings=settings)
+
+    async def connect(settings: Settings) -> DownStore:
+        return DownStore(StoreUnavailable("down"))
+
+    async def serve(self: uvicorn.Server) -> None:
+        return None
+
+    monkeypatch.setenv("FACTCHECK_DATABASE_URL", "postgresql+psycopg://u:p@127.0.0.1:1/db")
+    monkeypatch.setenv("FACTCHECK_API__WEB_DIR", str(tmp_path))
+    monkeypatch.setattr("factcheck.cli.PostgresStore.connect", connect)
+    monkeypatch.setattr(app_module, "create_app", spy_create_app)
+    monkeypatch.setattr(uvicorn.Server, "serve", serve)
+    result = CliRunner().invoke(cli_app, ["serve", "--host", "127.0.0.1", "--port", "8125"])
+    assert result.exit_code == 0, result.output
+    assert web_dirs == [tmp_path]
 
 
 def test_web_dir_defaults_to_web_dist_and_reads_the_env(monkeypatch: pytest.MonkeyPatch) -> None:

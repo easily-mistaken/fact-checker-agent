@@ -24,7 +24,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 11 | Article API | Release 3 | done |
 | 12 | Rate limit & retry policy | Release 4 | done |
 | 13 | Fault injection suite | Release 4 | done |
-| 14 | Design system & UI foundation | Release 5 | in-progress |
+| 14 | Design system & UI foundation | Release 5 | done |
 | 15 | Live verdict stream | Release 5 | planned |
 | 16 | Fact check results page | Release 5 | planned |
 
@@ -205,7 +205,7 @@ spec [0012](../specs/0012-fault-injection-suite/index.md) · code in [tests/db/c
 
 ## Release 5: Demo UI (M7)
 
-### 14. Design system & UI foundation · in-progress
+### 14. Design system & UI foundation · done
 A small visual language for the demo: verdict colours (supported, refuted, unverifiable) that pass contrast checks, type, spacing, and the few base components the results page needs.
 **Done when:** `design.md` covers colour, type, spacing, and components, and base components handle focus and keyboard.
 spec [0013](../specs/0013-design-system-ui-foundation/index.md) · code in [web/](../../web/) · [design.md](../../design.md) · [src/factcheck/api/web.py](../../src/factcheck/api/web.py)
@@ -215,8 +215,8 @@ spec [0013](../specs/0013-design-system-ui-foundation/index.md) · code in [web/
   - [x] The written system: `design.md`, token parity, contrast, and colour literal tests (AC-1 to AC-3)
   - [x] Components: `RoughShape`, `VoteTally`, labels, notes, `segmentArticle`, motion, then `Button`, `PasteBox`, `StatusLine`, `ClaimCard`, `UnplacedClaimNote`, `SummaryBox`, `Stamp`, `ProofLayout` (AC-5 to AC-8, AC-10, AC-11, AC-19)
   - [x] Proof and shipping: the full `/design` sample, axe and keyboard tests, the Playwright smoke test, pre-commit, the CI web job, and the Docker Node stage (AC-9, AC-12, AC-13, AC-15, AC-16, AC-18)
-- [ ] Verify it: `/check verify design system & UI foundation`
-- [ ] Test it: `/test design system & UI foundation`
+- [x] Verify it: `/check verify design system & UI foundation`
+- [x] Test it: `/test design system & UI foundation`
 
 ### 15. Live verdict stream · needs a decision
 `GET /articles/{id}/events` streams status changes and each claim verdict as it lands, so the UI updates live instead of polling.
