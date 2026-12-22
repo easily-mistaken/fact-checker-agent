@@ -25,7 +25,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from factcheck.config import ApiConfig, ConfigError, Settings, StepConfig, StepName, get_settings
+from factcheck.config import ConfigError, Settings, StepConfig, StepName, get_settings
 from factcheck.db.migrate import MigrationError, current_revision, upgrade
 from factcheck.db.store import PostgresStore
 from factcheck.evals.datasets import DATASET_NAMES, Dataset, DatasetInvalid, DatasetName, check_datasets, lock_new
@@ -605,8 +605,11 @@ def serve(
     except ConfigError as exc:
         err.print(Text(str(exc)), style="red")
         raise typer.Exit(2) from exc
-    api = ApiConfig(
-        host=host if host is not None else settings.api.host, port=port if port is not None else settings.api.port
+    api = settings.api.model_copy(
+        update={
+            "host": host if host is not None else settings.api.host,
+            "port": port if port is not None else settings.api.port,
+        }
     )
     settings = settings.model_copy(update={"api": api})
     # Imported here, so the other commands never load FastAPI or uvicorn (spec 0010, AC-15).

@@ -94,6 +94,26 @@ with opinion ("the most inspiring scientist who ever lived") and prediction, whi
 `--json` prints the full typed result, including token counts, latency, the provider's model snapshot and the raw
 response for every vote. Exit codes are a contract: `0` ok, `1` run or LLM failure, `2` bad input or config.
 
+### Demo UI
+
+The frontend lives in `web/` (React, Vite, TypeScript; Node 24 and pnpm). Its design system, "the editor's
+proof", is written down in [design.md](design.md), and `/design` shows every component in every state.
+
+```bash
+pnpm --dir web install
+pnpm --dir web dev            # Vite on :5173, proxying /articles and /health to factcheck serve on :8000
+pnpm --dir web build          # web/dist, which `uv run factcheck serve` hands out from the API's own address
+pnpm --dir web test           # Vitest; `pnpm --dir web test:e2e` runs the Playwright smoke test on a build
+```
+
+The Docker image builds the frontend and runs `factcheck serve`. The API has no auth, so publish the port on your
+machine only:
+
+```bash
+docker build -t factcheck .
+docker run --env-file .env -p 127.0.0.1:8000:8000 factcheck
+```
+
 ## Engineering decisions
 
 **Clean architecture, kept light.** The pipeline core depends on an `LLMClient` `Protocol`, never on the OpenAI

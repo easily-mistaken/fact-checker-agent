@@ -40,7 +40,13 @@ uv run pytest -m chaos            # fault injection SIGKILL layer: real worker p
 uv run pytest tests/db/chaos --chaos-seed 3   # replay one chaos seed; --chaos-runs M runs M seeds from it (default: seeds 1 to 5 in process, 1 for -m chaos)
 uv run ruff check . && uv run ruff format .   # lint + format
 uv run pyright                    # strict typecheck
-uv run pre-commit install         # once per clone: hooks run ruff + pyright on commit
+uv run pre-commit install         # once per clone: hooks run ruff + pyright on commit (and Biome + tsc when web/ changes)
+pnpm --dir web install            # frontend deps (Node 24 from web/.nvmrc, pnpm pinned by packageManager)
+pnpm --dir web build              # tsc -b, then vite build into web/dist, which factcheck serve hands out (FACTCHECK_API__WEB_DIR)
+pnpm --dir web dev                # Vite dev server on :5173, proxying /articles and /health to factcheck serve on :8000
+pnpm --dir web test               # Vitest (jsdom): token parity, contrast, colour literals, components, axe, keyboard
+pnpm --dir web test:e2e           # Playwright (Chromium) smoke test on the built page: axe in both themes, motion, widths, focus
+pnpm --dir web check:dist         # fail if web/dist loads anything from another host
 ```
 
 ## Specs
@@ -71,6 +77,7 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title/index.md`.
 - Tests: pytest + pytest-asyncio, unit and integration, offline via `FakeLLMClient`; real API calls only in `tests/live/` marked `live`; Postgres tests in `tests/db/` marked `db`, run against `FACTCHECK_TEST_DATABASE_URL` (never the dev database) and skipped when it is unset; they move time by raw SQL on one row (`expire_lease`, `make_available` in `tests/db/db_support.py`), never by sleeping. LLM pacing and retry tests run on `VirtualClock` (`tests/unit/llm_support.py`), never real sleeps.
 - Fault injection suite ([spec 0012](docs/specs/0012-fault-injection-suite/index.md)): `tests/db/chaos/` runs the real worker under seeded faults and checks it with an oracle that reads only stored rows and the call log. It is the one scoped exception to the `VirtualClock` rule: chaos retries really wait a few milliseconds, because it proves correctness, not timing (spec 0011's tests keep proving timing). Lease time there still moves only by raw SQL on one row (`expire_lease_if_owned`). Chaos conventions: [tests/db/chaos/AGENTS.md](tests/db/chaos/AGENTS.md).
 - Commits: Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`).
+- Design system: build all UI to `design.md` (art direction and the maximalist product bar); token values live in CSS.
 
 ## Git
 
@@ -84,10 +91,19 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title/index.md`.
 - [openai-docs](.agents/skills/openai-docs/): `openai/skills`, current OpenAI API docs, models, Responses API usage
 - [uv](.agents/skills/uv/): `astral-sh/agent-plugins`, dependencies, lockfile, running commands
 - [fastapi](.agents/skills/fastapi/): `fastapi/fastapi`, path operations, `Annotated` dependencies, Pydantic models, responses, body limits
+- [pnpm](.agents/skills/pnpm/): `antfu/skills`, the pnpm commands, workspaces, overrides, and patches for `web/`
+- [vite](.agents/skills/vite/): `antfu/skills`, Vite 8 config, plugins, and the Rolldown build
+- [vitest](.agents/skills/vitest/): `antfu/skills`, Vitest tests, mocking, filtering
+- [react-router-declarative-mode](.agents/skills/react-router-declarative-mode/): `remix-run/agent-skills`, `BrowserRouter`, `Routes`, `Link`, URL params
+- [shadcn](.agents/skills/shadcn/): `shadcn-ui/ui`, adding and restyling shadcn/ui parts (`web/src/components/ui/`)
+- [vercel-react-best-practices](.agents/skills/vercel-react-best-practices/): `vercel-labs/agent-skills`, React rendering and bundle performance
+- [tailwind-4-docs](.agents/skills/tailwind-4-docs/): `Lombiq/Tailwind-Agent-Skills`, Tailwind v4 docs, utilities and variants, v3 to v4 gotchas
+- [playwright-best-practices](.agents/skills/playwright-best-practices/): `currents-dev/playwright-best-practices-skill`, stable Playwright tests, axe in the browser, CI
+- [accessibility](.agents/skills/accessibility/): `addyosmani/web-quality-skills`, WCAG 2.2 audits, keyboard and screen reader support
 
 Offer again at fault injection testing (crash/resume, duplicate delivery): crystaldba/postgres-mcp
 Declined: docker/skills@docker-compose-patterns, fastapi/typer@typer, wispbit-ai/skills@sqlalchemy-alembic, wshobson/agents@fastapi-templates, wshobson/agents@python-testing-patterns, wshobson/agents@github-actions-templates, laurigates/claude-plugins@ruff-linting, mattpocock/skills@setup-pre-commit
-MCP servers: openai-docs (recommended, `claude mcp add --scope user --transport http openai-docs https://developers.openai.com/mcp`), Pyright LSP Claude Code plugin (recommended), crystaldba/postgres-mcp (recommended, held until fault injection testing)
+MCP servers: @playwright/mcp (recommended, Microsoft's official browser MCP, for `/check verify` on the UI), openai-docs (recommended, `claude mcp add --scope user --transport http openai-docs https://developers.openai.com/mcp`), Pyright LSP Claude Code plugin (recommended), crystaldba/postgres-mcp (recommended, held until fault injection testing)
 
 ## Context files
 
@@ -95,6 +111,7 @@ MCP servers: openai-docs (recommended, `claude mcp add --scope user --transport 
 
 - [src/factcheck/worker/AGENTS.md](src/factcheck/worker/AGENTS.md): the resumable pipeline worker (resume from stored rows, failure policy, heartbeat, shutdown)
 - [src/factcheck/api/AGENTS.md](src/factcheck/api/AGENTS.md): the article API (routes, error mapping, body limit, request log, app wiring)
+- [web/AGENTS.md](web/AGENTS.md): the frontend (tokens and design.md, marks, hand drawn shapes, the /design page, the build `factcheck serve` hands out)
 - [tests/db/chaos/AGENTS.md](tests/db/chaos/AGENTS.md): the fault injection suite (seeded faults, the oracle, duplicate delivery staging, SIGKILL victims)
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._

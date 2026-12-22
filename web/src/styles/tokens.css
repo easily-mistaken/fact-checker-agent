@@ -1,0 +1,132 @@
+/*
+ * The editor's proof: every token value, defined once (spec 0013, AC-1 to AC-3).
+ * design.md records the same names and values; a Vitest test fails when the two drift.
+ * Paper is the default theme; chalkboard follows prefers-color-scheme: dark. There is no toggle.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Colour: paper (light) */
+  --paper: #f6f1e6;
+  --paper-raised: #fbf8f1;
+  --ink: #1d2230;
+  --stamp-ink: #24315e;
+  --graphite: #5e6470;
+  --rule: #cfc7b6;
+  --border: #7a7466;
+  --supported: #2a7048;
+  --supported-fill: #cfe8b0;
+  --refuted: #b8372a;
+  --refuted-fill: #f6d3ca;
+
+  /* Type faces: print for the article, hand for the checker, record for the system */
+  --face-print: "Newsreader", Georgia, "Times New Roman", serif;
+  --face-hand: "Kalam", "Segoe Print", "Bradley Hand", cursive;
+  --face-record: "Courier Prime", "Courier New", monospace;
+
+  /* Type scale */
+  --size-h1: 54px;
+  --size-h2: 36px;
+  --size-article: 20px;
+  --size-note: 18px;
+  --size-body: 17px;
+  --size-label: 13px;
+  --leading-article: 1.7;
+  --leading-note: 1.35;
+  --leading-tight: 1.15;
+  --weight-heading: 600;
+  --weight-label: 700;
+  --tracking-label: 0.08em;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* Radii, strokes, focus, targets */
+  --corner-sm: 2px;
+  --corner-md: 6px;
+  --stroke-pencil: 1.5px;
+  --stroke-ink: 2.5px;
+  --focus-width: 3px;
+  --focus-offset: 4px;
+  --target-min: 44px;
+
+  /* Motion */
+  --motion-draw: 400ms;
+  --motion-loop: 1600ms;
+  --ease-draw: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  /* Layout */
+  --measure: 68ch;
+  --margin-column: 300px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Colour: chalkboard (dark) */
+    --paper: #22262d;
+    --paper-raised: #2a2f37;
+    --ink: #ece8df;
+    --stamp-ink: #afc0f0;
+    --graphite: #b7bcc6;
+    --rule: #4a505a;
+    --border: #8e95a1;
+    --supported: #9bd58a;
+    --supported-fill: #3e5a33;
+    --refuted: #f08a7a;
+    --refuted-fill: #5a2e2a;
+  }
+}
+
+/* The tokens as Tailwind v4 theme values: utilities such as bg-paper, text-ink, font-hand. */
+@theme inline {
+  --color-*: initial;
+  --color-paper: var(--paper);
+  --color-paper-raised: var(--paper-raised);
+  --color-ink: var(--ink);
+  --color-stamp-ink: var(--stamp-ink);
+  --color-graphite: var(--graphite);
+  --color-rule: var(--rule);
+  --color-border: var(--border);
+  --color-supported: var(--supported);
+  --color-supported-fill: var(--supported-fill);
+  --color-refuted: var(--refuted);
+  --color-refuted-fill: var(--refuted-fill);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-*: initial;
+  --font-print: var(--face-print);
+  --font-hand: var(--face-hand);
+  --font-record: var(--face-record);
+
+  --text-*: initial;
+  --text-h1: var(--size-h1);
+  --text-h1--line-height: var(--leading-tight);
+  --text-h2: var(--size-h2);
+  --text-h2--line-height: var(--leading-tight);
+  --text-article: var(--size-article);
+  --text-article--line-height: var(--leading-article);
+  --text-note: var(--size-note);
+  --text-note--line-height: var(--leading-note);
+  --text-body: var(--size-body);
+  --text-body--line-height: 1.55;
+  --text-label: var(--size-label);
+  --text-label--line-height: 1.3;
+  --text-label--letter-spacing: var(--tracking-label);
+
+  --radius-*: initial;
+  --radius-sm: var(--corner-sm);
+  --radius-md: var(--corner-md);
+
+  --shadow-*: initial;
+  --breakpoint-*: initial;
+  --breakpoint-wide: 1024px; /* ProofLayout's two column width (AC-11); media queries cannot read a var */
+}

@@ -58,3 +58,46 @@ jobs:
       # The fault injection suite's SIGKILL layer (spec 0012): real worker processes killed mid article.
       - name: Chaos
         run: uv run pytest -m chaos
+
+  # The frontend (spec 0013, AC-15). Its own job: it needs no Postgres, and the Python job needs no Node.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: web/.nvmrc
+
+      # pnpm comes from package.json's packageManager pin, through Corepack.
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint and format
+        run: pnpm exec biome ci .
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # AC-13: the built page loads nothing from another host.
+      - name: Check dist
+        run: pnpm check:dist
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # AC-18: axe in both themes, reduced motion, 360px, focus ring, wrapping marks.
+      - name: Browser smoke test
+        run: pnpm test:e2e

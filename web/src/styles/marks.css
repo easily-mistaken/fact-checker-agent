@@ -1,0 +1,138 @@
+/*
+ * The mark grammar (spec 0013, AC-4, AC-10): the checker's marks, in plain CSS on real text.
+ *
+ * Every line mark is a background layer, so it never covers the glyphs, and
+ * box-decoration-break: clone repeats it on each line the span wraps onto.
+ * The first layer of each is a "cover" in the ground colour; drawing in shrinks it from left to right.
+ */
+
+@property --mark-cover {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+.mark {
+  --mark-ground: var(--paper);
+  --mark-cover-layer:
+    linear-gradient(var(--mark-ground), var(--mark-ground)) right top / var(--mark-cover) 100% no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  color: inherit;
+  text-decoration: none;
+  padding-block-end: 3px;
+}
+
+a.mark {
+  cursor: pointer;
+  border-radius: var(--corner-sm);
+}
+
+a.mark:hover {
+  --mark-ground: var(--paper-raised);
+  background-color: var(--paper-raised);
+}
+
+/* supported: a highlighter band through the lower two thirds of the line */
+.mark-supported {
+  background:
+    var(--mark-cover-layer),
+    linear-gradient(var(--supported-fill), var(--supported-fill)) 0 70% / 100% 72% no-repeat;
+}
+
+/* refuted: a red strike drawn through the middle of the text */
+.mark-refuted {
+  background:
+    var(--mark-cover-layer),
+    linear-gradient(var(--refuted), var(--refuted)) 0 58% / 100% var(--stroke-ink) no-repeat;
+}
+
+/* unverifiable: a wavy graphite pencil line under the text: cups and caps, offset half a wave */
+.mark-unverifiable {
+  --wave: radial-gradient(circle at 50% 0, transparent 2.4px, var(--graphite) 2.6px 3.8px, transparent 4px);
+  --crest: radial-gradient(circle at 50% 100%, transparent 2.4px, var(--graphite) 2.6px 3.8px, transparent 4px);
+  background:
+    var(--mark-cover-layer),
+    var(--wave) 0 100% / 8px 4px repeat-x,
+    var(--crest) 4px calc(100% - 3px) / 8px 4px repeat-x;
+  padding-block-end: 6px;
+}
+
+/* pending: a dotted pencil line under the text, still to be checked */
+.mark-pending {
+  background:
+    var(--mark-cover-layer),
+    radial-gradient(circle, var(--graphite) 0 1px, transparent 1.4px) 0 100% / 5px 3px repeat-x;
+}
+
+/* failed: a dashed graphite box around the text: the check did not finish */
+.mark-failed {
+  border: var(--stroke-pencil) dashed var(--graphite);
+  border-radius: var(--corner-sm);
+  padding-inline: 2px;
+  padding-block-end: 0;
+}
+
+/* Draw in: the cover starts over the whole mark and slides off to the right. */
+@keyframes mark-draw {
+  from {
+    --mark-cover: 100%;
+  }
+  to {
+    --mark-cover: 0%;
+  }
+}
+
+.mark[data-animate-in] {
+  animation: mark-draw var(--motion-draw) var(--ease-draw) both;
+}
+
+/* StatusLine's pencil line, drawn on a loop while checking */
+@keyframes pencil-loop {
+  0% {
+    transform: scaleX(0);
+    transform-origin: left center;
+  }
+  50% {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+  50.1% {
+    transform: scaleX(1);
+    transform-origin: right center;
+  }
+  100% {
+    transform: scaleX(0);
+    transform-origin: right center;
+  }
+}
+
+.pencil-loop {
+  animation: pencil-loop var(--motion-loop) ease-in-out infinite;
+}
+
+/* Reduced motion: nothing animates, and every element shows its finished state. */
+@media (prefers-reduced-motion: reduce) {
+  .mark[data-animate-in],
+  .pencil-loop {
+    animation: none;
+  }
+
+  .pencil-loop {
+    transform: none;
+  }
+}
+
+/* Visually hidden, still read aloud; never copied with the article text. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  user-select: none;
+}

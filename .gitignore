@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 docs/.agent-cache/
 evals/runs/
+
+# macOS Finder metadata
+.DS_Store

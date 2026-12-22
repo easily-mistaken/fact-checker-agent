@@ -9,6 +9,7 @@ The HTTP API over the `Store` port: submit an article, read its status and resul
 - [errors.py](errors.py): `StoreUnavailable` to 503 with `Retry-After: 5`, any other `StoreError` to 500; neither response carries the exception message.
 - [limits.py](limits.py): `BodyLimitMiddleware`, the request body cap (413).
 - [logs.py](logs.py): `RequestLogMiddleware`, one `api.request` line per request.
+- [web.py](web.py): `mount_web(app, web_dir)`, the built frontend (spec [0013](../../../docs/specs/0013-design-system-ui-foundation/index.md), AC-14): `GET|HEAD /assets/{file_path:path}` with a one year immutable cache, and the `/{path:path}` fallback that answers `index.html` with `no-cache` and the CSP, or 404 JSON for an API prefix (`API_PREFIXES`) or a client that `prefers_json`.
 - Building `PostgresStore`, running uvicorn, and exit codes live in `cli.py` (`serve`), never here.
 
 ## Conventions
@@ -22,11 +23,15 @@ The HTTP API over the `Store` port: submit an article, read its status and resul
 - Both middlewares are pure ASGI, never `BaseHTTPMiddleware`, which runs the app in another task and hides the `article_id` a handler binds with `structlog.contextvars`.
 - Log lines carry `route` as the matched template (`unmatched` before routing), never the raw path. Never log article bodies, claim text, or votes.
 - The lifespan logs `api.started` and closes the store; `serve` also closes it in a `finally` for the paths where the lifespan never ran.
+- `create_app` calls `mount_web` after every API route, so the fallback never shadows one. A new API path prefix goes in `web.API_PREFIXES`, so an unknown path under it stays 404 JSON. A missing build logs `api.web_missing` once and the API still works.
+- The two web routes are the one exception to the thread pool rule above: they stat files through `run_in_threadpool` (starlette's, so `api/` imports no anyio), and serve only regular files from inside `web_dir` (`StaticFiles.lookup_path` refuses a path that escapes it).
+- The web routes log `route` as `static` and `spa` (`logs.STATIC`, `logs.SPA`, matched by route name), so an unknown frontend path logs `spa`, not `unmatched`.
 - A response never exposes lease fields, raw LLM output, token counts, latency, or a vote's `error` message (a unit test scans every key at any depth).
 
 ## Tests
 
 - Offline: `tests/unit/test_api.py`, with `DownStore` (every method raises) in `tests/unit/api_support.py`, a `ScriptedStore` stub in the test file, and builders for articles, extractions, votes, and reports.
+- The frontend serving: `tests/unit/test_api_web.py`, on a temp dir holding a fake build.
 - Against Postgres (`db` marker): `tests/db/test_api_db.py` (routes through `httpx.ASGITransport`, which runs no lifespan, so the fixture closes the store) and `tests/db/test_api_worker.py` (the "Done when" proof with two in process workers).
 
 _Drafted by /sync from the introducing change, worth a quick human pass._
