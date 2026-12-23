@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import FrameType
 from typing import Any, NoReturn
 
 import structlog
@@ -615,20 +616,30 @@ def serve(
     # Imported here, so the other commands never load FastAPI or uvicorn (spec 0010, AC-15).
     import uvicorn
 
-    from factcheck.api.app import create_app
+    from factcheck.api.app import create_app, stop_streams
 
     async def go() -> None:
         store = await PostgresStore.connect(settings)
         try:
+            web = create_app(store=store, settings=settings)
+
+            class StreamingServer(uvicorn.Server):
+                """Ends every open event stream at once on SIGTERM or Ctrl+C (spec 0014, AC-17)."""
+
+                def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+                    super().handle_exit(sig, frame)
+                    stop_streams(web)
+
             config = uvicorn.Config(
-                create_app(store=store, settings=settings),
+                web,
                 host=api.host,
                 port=api.port,
                 log_config=None,
                 access_log=False,
                 lifespan="on",
+                timeout_graceful_shutdown=5,  # a backstop: streams end within one tick of the signal
             )
-            await uvicorn.Server(config).serve()
+            await StreamingServer(config).serve()
         finally:
             await store.aclose()  # the lifespan closes it too; disposing twice is harmless
 

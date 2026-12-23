@@ -38,6 +38,7 @@ PORT_METHODS = {
     "get_result",
     "aclose",
     "ping",  # spec 0010, AC-3
+    "events_after",  # spec 0014, AC-10
 }
 
 

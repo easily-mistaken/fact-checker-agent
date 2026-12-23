@@ -14,6 +14,7 @@ import signal
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, Protocol, TextIO
 
@@ -26,7 +27,7 @@ from worker_support import claim_text_of, extracted, synthesised
 from factcheck.config import Effort, LLMConfig, QueueConfig, Settings, WorkerConfig
 from factcheck.llm.client import LLMError, LLMRateLimited, LLMResult, LLMServerError, LLMTimeout, Message
 from factcheck.llm.fake import FakeCall, FakeLLMClient, Outcome, fake_result
-from factcheck.models import LLMVerdict, Verdict, VerifyAnswer, Vote
+from factcheck.models import ArticleStatus, LLMVerdict, Verdict, VerifyAnswer, Vote, can_transition
 from factcheck.pipeline.extract import article_id_for, canonical_article_text
 from factcheck.pipeline.voting import tally
 
@@ -685,13 +686,106 @@ def _check_snapshot(snap: Snapshot, calls: Sequence[CallEntry], k: int) -> list[
     return problems
 
 
+EXTRA_MOVES: frozenset[tuple[ArticleStatus, ArticleStatus]] = frozenset({("failed", "queued"), ("queued", "queued")})
+"""Status moves the log may show beside `can_transition`: `requeue_failed`, and a requeue or sweep of a
+claimed article that had not moved yet (spec 0014, State transitions)."""
+
+
+def _check_events(raw: Engine, article: ChaosArticle) -> list[str]:
+    """The article's event log is complete and true to its rows (spec 0014, AC-21).
+
+    Reads only `article_events`, `articles`, `claims`, and `reports`. Every chaos article is created by the
+    run on a fresh database, so its log starts at seq 1. `claim` events are never ordered against `status`
+    events: a tally is not lease fenced, so a stale worker's tally can land after a requeue. An extraction
+    counts as stored when the article has claim rows (every chaos article has claims).
+    """
+    where = f"article {article.index} events"
+    problems: list[str] = []
+    with raw.connect() as conn:
+        row = (
+            conn.execute(text("SELECT status, event_seq FROM articles WHERE id = :id"), {"id": article.id})
+            .mappings()
+            .one()
+        )
+        events = (
+            conn.execute(
+                text("SELECT seq, kind, data FROM article_events WHERE article_id = :id ORDER BY seq"),
+                {"id": article.id},
+            )
+            .mappings()
+            .all()
+        )
+        claims = {
+            str(r["id"]): (r["status"], r["verdict"])
+            for r in conn.execute(
+                text("SELECT id, status, verdict FROM claims WHERE article_id = :id"), {"id": article.id}
+            ).mappings()
+        }
+        has_report = (
+            conn.execute(text("SELECT 1 FROM reports WHERE article_id = :id"), {"id": article.id}).first() is not None
+        )
+
+    seqs = [int(e["seq"]) for e in events]
+    if seqs != list(range(1, int(row["event_seq"]) + 1)):
+        problems.append(f"AC-21: {where} have seq {seqs}, expected 1..{row['event_seq']} with no gap")
+    statuses: list[ArticleStatus] = [e["data"]["status"] for e in events if e["kind"] == "status"]
+    if not events or events[0]["kind"] != "status" or events[0]["data"]["status"] != "queued":
+        problems.append(f"AC-21: {where} do not start with status queued")
+    for a, b in pairwise(statuses):
+        if not (can_transition(a, b) or (a, b) in EXTRA_MOVES):
+            problems.append(f"AC-21: {where} show an illegal move {a} -> {b}")
+    if statuses and statuses[-1] != row["status"]:
+        problems.append(f"AC-21: {where} end with status {statuses[-1]}, the row is {row['status']}")
+    done_at = [i for i, e in enumerate(events) if e["kind"] == "status" and e["data"]["status"] == "done"]
+    if done_at and done_at != [len(events) - 1]:
+        problems.append(f"AC-21: {where} have a done status event that is not the last event")
+
+    kinds = [str(e["kind"]) for e in events]
+    extraction_at = [i for i, kind in enumerate(kinds) if kind == "extraction"]
+    claim_at = [i for i, kind in enumerate(kinds) if kind == "claim"]
+    if len(extraction_at) != (1 if claims else 0):
+        problems.append(f"AC-21: {where} hold {len(extraction_at)} extraction events, {len(claims)} claims stored")
+    elif claim_at and claim_at[0] < extraction_at[0]:
+        problems.append(f"AC-21: {where} have a claim event before the extraction")
+
+    last_claim: dict[str, tuple[str, str | None]] = {}
+    verified: Counter[str] = Counter()
+    for i in claim_at:
+        data = events[i]["data"]
+        claim_id = str(data["claim"]["id"])
+        last_claim[claim_id] = (data["status"], data["verdict"])
+        if data["status"] == "verified":
+            verified[claim_id] += 1
+    for claim_id, n in verified.items():
+        if n > 1:
+            problems.append(f"AC-21: {where} hold {n} verified events for claim {claim_id}")
+    for claim_id, (status, verdict) in claims.items():
+        if status == "pending" and claim_id not in last_claim:
+            continue
+        if last_claim.get(claim_id) != (status, verdict):
+            problems.append(
+                f"AC-21: {where} last show claim {claim_id} as {last_claim.get(claim_id)}, stored {status} {verdict}"
+            )
+
+    report_at = [i for i, kind in enumerate(kinds) if kind == "report"]
+    if len(report_at) != (1 if has_report else 0):
+        problems.append(f"AC-21: {where} hold {len(report_at)} report events, report stored: {has_report}")
+    elif report_at and claim_at and report_at[0] < claim_at[-1]:
+        problems.append(f"AC-21: {where} have the report event before the last claim event")
+    return problems
+
+
 def check_run(
     raw: Engine, articles: Sequence[ChaosArticle], calls: Sequence[CallEntry], snapshots: Sequence[Snapshot], k: int
 ) -> list[str]:
-    """Every problem with the run (AC-1 to AC-3, AC-7), from stored rows and the call log only. Empty: passed."""
+    """Every problem with the run (AC-1 to AC-3, AC-7, and spec 0014's AC-21), from stored rows and the call log only.
+
+    Empty: passed.
+    """
     problems: list[str] = []
     for article in articles:
         problems.extend(_check_article(raw, article, k))
+        problems.extend(_check_events(raw, article))
     for snap in snapshots:
         problems.extend(_check_snapshot(snap, calls, k))
     return problems

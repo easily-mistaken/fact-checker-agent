@@ -1,4 +1,5 @@
-"""The five tables, as SQLAlchemy Core (spec 0007, Data model sketch; queue lease columns from spec 0008).
+"""The six tables, as SQLAlchemy Core (spec 0007, Data model sketch; queue lease columns from spec 0008;
+the event log, `article_events` and `articles.event_seq`, from spec 0014).
 
 No ORM classes, no native ENUMs.
 
@@ -25,7 +26,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
@@ -70,6 +71,7 @@ articles = Table(
     Column("lease_owner", Text, nullable=True),
     Column("lease_expires_at", DateTime(timezone=True), nullable=True),
     _timestamp("available_at"),
+    Column("event_seq", Integer, nullable=False, server_default=text("0")),
     PrimaryKeyConstraint("id"),
     CheckConstraint("id ~ '^[0-9a-f]{64}$'", name="id_hex"),
     CheckConstraint("id = encode(sha256(convert_to(body, 'UTF8')), 'hex')", name="id_hash"),
@@ -91,6 +93,7 @@ articles = Table(
     ),
     CheckConstraint("status NOT IN ('done','failed') OR lease_token IS NULL", name="lease_terminal"),
     CheckConstraint("lease_owner IS NULL OR length(lease_owner) BETWEEN 1 AND 200", name="lease_owner"),
+    CheckConstraint("event_seq >= 0", name="event_seq"),
     Index(
         "ix_articles_claimable",
         "available_at",
@@ -233,4 +236,18 @@ reports = Table(
         " AND supported + refuted + unverifiable = 0)",
         name="source",
     ),
+)
+
+article_events = Table(
+    "article_events",
+    metadata,
+    Column("article_id", Text, ForeignKey("articles.id", ondelete="CASCADE"), nullable=False),
+    Column("seq", Integer, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("data", JSONB, nullable=False),
+    _timestamp("created_at"),
+    PrimaryKeyConstraint("article_id", "seq"),
+    CheckConstraint("seq >= 1", name="seq"),
+    CheckConstraint("kind IN ('status','extraction','claim','report')", name="kind"),
+    CheckConstraint("data->>'kind' = kind", name="data_kind"),
 )

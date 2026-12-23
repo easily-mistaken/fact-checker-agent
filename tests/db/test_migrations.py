@@ -16,7 +16,7 @@ from factcheck.models import RUNNING_STATUSES
 
 pytestmark = pytest.mark.db
 
-TABLES = {"articles", "extractions", "claims", "votes", "reports"}
+TABLES = {"articles", "extractions", "claims", "votes", "reports", "article_events"}
 LEASE_COLUMNS = {"lease_token", "lease_owner", "lease_expires_at", "available_at"}
 LEASE_CHECKS = {
     "ck_articles_lease_all_or_none",
@@ -24,7 +24,7 @@ LEASE_CHECKS = {
     "ck_articles_lease_terminal",
     "ck_articles_lease_owner",
 }
-HEAD = "0003"
+HEAD = "0004"
 runner = CliRunner()
 
 
@@ -137,3 +137,45 @@ def test_0003_widens_vote_attempts_and_its_downgrade_caps_them(migrated: str, ra
         upgrade(migrated)
     with pytest.raises(IntegrityError, match="ck_votes_attempts"), raw.begin() as conn:
         conn.execute(text("UPDATE votes SET attempts = 0"))
+
+
+def _event_state(raw: Engine) -> tuple[int, int]:
+    with raw.connect() as conn:
+        seq = conn.execute(text("SELECT event_seq FROM articles")).scalar_one()
+        events = conn.execute(text("SELECT count(*) FROM article_events")).scalar_one()
+    return seq, events
+
+
+def test_0004_keeps_existing_articles_at_event_seq_0_with_no_events(migrated: str, raw: Engine, clean: None) -> None:
+    """covers: spec 0014 AC-3 (an article stored before 0004 has event_seq 0 and no events)."""
+    config = alembic_config(migrated)
+    try:
+        command.downgrade(config, "0003")
+        with raw.begin() as conn:
+            insert(conn, "articles", BASE["articles"])
+    finally:
+        upgrade(migrated)
+    assert _event_state(raw) == (0, 0)
+
+
+def test_0004_downgrade_drops_the_event_log_and_upgrade_restores_it(migrated: str, raw: Engine, clean: None) -> None:
+    """covers: spec 0014 AC-3 (the downgrade removes `article_events` and `articles.event_seq`)."""
+    config = alembic_config(migrated)
+    try:
+        command.downgrade(config, "0003")
+        insp = inspect(raw)
+        assert "article_events" not in insp.get_table_names()
+        assert "event_seq" not in {c["name"] for c in insp.get_columns("articles")}
+        assert "ck_articles_event_seq" not in {c["name"] for c in insp.get_check_constraints("articles")}
+    finally:
+        upgrade(migrated)
+    insp = inspect(raw)
+    assert {c["name"] for c in insp.get_check_constraints("article_events")} == {
+        "ck_article_events_seq",
+        "ck_article_events_kind",
+        "ck_article_events_data_kind",
+    }
+    assert insp.get_pk_constraint("article_events")["constrained_columns"] == ["article_id", "seq"]
+    assert [ix["name"] for ix in insp.get_indexes("article_events")] == [], "the primary key serves seq > N reads"
+    (fk,) = insp.get_foreign_keys("article_events")
+    assert (fk["referred_table"], fk.get("options", {}).get("ondelete")) == ("articles", "CASCADE")

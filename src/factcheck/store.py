@@ -12,6 +12,7 @@ from typing import Protocol
 
 from factcheck.models import (
     Article,
+    ArticleEvent,
     ArticleResult,
     ArticleStatus,
     ClaimVerdict,
@@ -132,7 +133,16 @@ class Store(Protocol):
         """Store the report once every claim is verified. The first report wins."""
         ...
 
-    async def get_result(self, article_id: str) -> ArticleResult | None: ...
+    async def get_result(self, article_id: str) -> ArticleResult | None:
+        """Everything stored, read in one snapshot; `article.event_seq` matches the rest of it (spec 0014)."""
+        ...
+
+    async def events_after(self, article_id: str, after_seq: int, *, limit: int) -> list[ArticleEvent]:
+        """The article's events with `seq > after_seq`, in `seq` order, at most `limit` (spec 0014, AC-10).
+
+        `[]` for an unknown article. `ValueError` when `after_seq < 0` or `limit` is not in 1..1000.
+        """
+        ...
 
     async def ping(self) -> None:
         """Return when the database answers; raise `StoreUnavailable` when it does not (spec 0010, AC-3)."""
