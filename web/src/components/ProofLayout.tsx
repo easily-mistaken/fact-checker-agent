@@ -3,6 +3,7 @@ import { cn } from "../lib/cn";
 import { isMarked, segmentArticle } from "../lib/segments";
 import { type ClaimView, claimAnchor, claimNumber, claimState, markAnchor } from "../lib/verdict";
 import { MarginNote } from "./MarginNote";
+import { foldRuns, MarginNoteGroup } from "./MarginNoteGroup";
 import { UnplacedClaimNote } from "./UnplacedClaimNote";
 import { VerdictMark } from "./VerdictMark";
 
@@ -79,10 +80,18 @@ export function ProofLayout({
               </p>
             </div>
             <div className="proof-notes flex flex-col gap-1">
-              {paragraph.claimIds.flatMap((id) => {
-                const claim = byId.get(id);
-                return claim === undefined ? [] : [<MarginNote key={id} claim={claim} foldable />];
-              })}
+              {foldRuns(
+                paragraph.claimIds.flatMap((id) => {
+                  const claim = byId.get(id);
+                  return claim === undefined ? [] : [claim];
+                }),
+              ).map((slot) =>
+                slot.kind === "note" ? (
+                  <MarginNote key={slot.claim.id} claim={slot.claim} foldable />
+                ) : (
+                  <MarginNoteGroup key={slot.claims.map((c) => c.id).join(":")} claims={slot.claims} />
+                ),
+              )}
             </div>
           </Fragment>
         ))}

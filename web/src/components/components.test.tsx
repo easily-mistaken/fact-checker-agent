@@ -6,6 +6,7 @@ import type { ClaimView, Vote } from "../lib/verdict";
 import { Button } from "./Button";
 import { ClaimCard, voteLine } from "./ClaimCard";
 import { MarginNote } from "./MarginNote";
+import { foldRuns, MarginNoteGroup } from "./MarginNoteGroup";
 import { charCount, PasteBox } from "./PasteBox";
 import { ProofLayout } from "./ProofLayout";
 import { RoughShape, shapePaths } from "./RoughShape";
@@ -207,6 +208,31 @@ describe("labels, notes, and cards (AC-7)", () => {
       rerender(<MarginNote claim={claim({ id: verdict, verdict })} foldable />);
       expect((container.querySelector("details") as HTMLDetailsElement).open).toBe(true);
     }
+  });
+
+  it("folds runs of two or more supported notes, keeping reading order", () => {
+    const s1 = claim({ id: "s1" });
+    const s2 = claim({ id: "s2" });
+    const s3 = claim({ id: "s3" });
+    const r = claim({ id: "r", verdict: "refuted" });
+    const p = claim({ id: "p", status: "pending", verdict: null });
+    const slots = foldRuns([s1, s2, r, s3, p]);
+    expect(slots.map((x) => (x.kind === "note" ? x.claim.id : x.claims.map((c) => c.id)))).toEqual([
+      ["s1", "s2"],
+      "r",
+      "s3",
+      "p",
+    ]);
+    expect(foldRuns([])).toEqual([]);
+  });
+
+  it("shows a supported run as one folded line that opens to its notes", async () => {
+    const { container } = render(<MarginNoteGroup claims={[claim({ id: "a", idx: 2 }), claim({ id: "b", idx: 0 })]} />);
+    const group = container.querySelector("details") as HTMLDetailsElement;
+    expect(group.open).toBe(false);
+    await userEvent.click(screen.getByText("2 supported · claims 1, 3"));
+    expect(group.open).toBe(true);
+    expect(group.querySelectorAll(":scope > div > details")).toHaveLength(2);
   });
 
   it("gives a claim card its anchor, its text, and a link back to the mark", () => {

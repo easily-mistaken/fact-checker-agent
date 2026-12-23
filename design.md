@@ -164,6 +164,7 @@ All in `web/src/components/`, one file each, typed props, no data fetching. The 
 | `VoteTally` | unanimous (ink), split (pencil), with failed votes (dashed), every vote failed, pending (no strokes) |
 | `VerdictLabel` | supported, refuted, unverifiable, pending, failed; with the claim number |
 | `MarginNote` | sign, label, tally, confidence word (when set), handwritten note; pending says "checking…", failed says "couldn't check this one". In the proof it is folded (`foldable`): a one line `<details>` summary (sign, label, tally) that starts open only for refuted, unverifiable, and failed |
+| `MarginNoteGroup` | in the proof, a run of two or more supported notes side by side folds into one line, "4 supported · claims 1, 3, 5, 6", that opens to their folded notes (`foldRuns` picks the runs) |
 | `Button` | primary, secondary, disabled, focused |
 | `PasteBox` | empty, with text, over the limit (red count, by how much, submit disabled), sending (`submitting`: submit disabled, reads "Sending…") |
 | `StatusLine` | queued, extracting, verifying, synthesising ("checking…", with "N of M claims done" when both are known), done ("checked"), failed ("could not finish"); queued after a snag (`retry`: "Hit a snag, trying again at <time> (attempt N)", or "… trying again now …"); not a live region (`announce={false}`, for a page that announces progress itself) |
