@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "gen:api": "openapi-typescript openapi.json -o src/lib/api.gen.ts"
   },
   "dependencies": {
     "@fontsource/courier-prime": "^5.3.1",
@@ -43,6 +44,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "axe-core": "^4.14.1",
     "jsdom": "^31.3.0",
+    "openapi-typescript": "^7.13.0",
     "typescript": "~7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"

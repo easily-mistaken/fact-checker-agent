@@ -79,6 +79,12 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Spec 0015, AC-4: src/lib/api.gen.ts matches web/openapi.json (the Python tests check that file).
+      - name: Generated API types are current
+        run: |
+          pnpm gen:api
+          git diff --exit-code src/lib/api.gen.ts
+
       - name: Lint and format
         run: pnpm exec biome ci .
 
