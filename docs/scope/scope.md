@@ -25,7 +25,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 12 | Rate limit & retry policy | Release 4 | done |
 | 13 | Fault injection suite | Release 4 | done |
 | 14 | Design system & UI foundation | Release 5 | done |
-| 15 | Live verdict stream | Release 5 | planned |
+| 15 | Live verdict stream | Release 5 | in-progress |
 | 16 | Fact check results page | Release 5 | planned |
 
 ## Foundations
@@ -218,10 +218,18 @@ spec [0013](../specs/0013-design-system-ui-foundation/index.md) · code in [web/
 - [x] Verify it: `/check verify design system & UI foundation`
 - [x] Test it: `/test design system & UI foundation`
 
-### 15. Live verdict stream · needs a decision
+### 15. Live verdict stream · in-progress
 `GET /articles/{id}/events` streams status changes and each claim verdict as it lands, so the UI updates live instead of polling.
 **Done when:** a client sees every status change and verdict in order, and a reconnecting client catches up without missing or duplicating events.
-- [ ] Design it (spec): `/architect live verdict stream`
+spec [0014](../specs/0014-live-verdict-stream/index.md)
+- [x] Design it (spec): `/architect live verdict stream`
+- [ ] Build it: `/develop live verdict stream`
+  - [x] The event log: event models, `article_events` and `articles.event_seq` (revision 0004), every `PostgresStore` write appends in its own transaction, `events_after` (AC-3 to AC-10)
+  - [ ] The stream: `GET /articles/{id}/events` with snapshot, deltas, `Last-Event-ID` resume, and `end`, plus the "Done when" test (AC-2, AC-11 to AC-14, AC-20)
+  - [ ] Bounds: stream slot cap, lifetime and outage closes, the SIGTERM stop event, `api.stream_*` logs (AC-1, AC-15 to AC-19)
+  - [ ] Proof under faults: event log checks in the chaos oracle, plus two self tests (AC-21)
+- [ ] Verify it: `/check verify live verdict stream`
+- [ ] Test it: `/test live verdict stream`
 
 ### 16. Fact check results page · needs a decision
 Paste an article, watch it get checked, and read the result: claim spans highlighted in the article by verdict colour, a claim list with votes and justifications, and the summary.
@@ -242,6 +250,8 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Judge check set**: about 6 hand checked match maps (both `compound` items included) and a mode that scores `judge@vN` against them, so the judge's own error rate is known · from spec 0006
 - **Eval refinements**: `evals run --repeat N` (mean, min/max) once baselines show run to run noise; a span agreement metric (extracted span vs gold span); `evals prune --keep N` for old run records · from spec 0006
 - **API auth, CORS, and rate limiting**: needed before the Release 5 UI or any exposure beyond localhost; the API ships with none, bound to 127.0.0.1 · needs a decision · from spec 0010
+- **Pushed stream wake up**: `LISTEN/NOTIFY` (one listener per API process) in place of the 0.5 s poll, if measured poll load or latency ever matters · needs a decision · from spec 0014
+- **Per vote stream events**: a vote tally filling one vote at a time; left out on purpose, revisit with #16 · needs a decision · from spec 0014
 - **Shared LLM rate limiter across workers**: limits are each process's share today (set by hand as the key's limit divided by workers); a Postgres backed shared window only if measured 429 rates show the share wastes too much · needs a decision · from spec 0011
 
 ## Legend
