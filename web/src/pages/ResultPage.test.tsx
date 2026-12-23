@@ -15,10 +15,15 @@ import {
   submitted,
 } from "../../e2e/fixtures";
 import type { ArticleResource } from "../lib/api";
+import { articleTitle } from "../lib/title";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { json, mockFetch, pending } from "../test/fetchMock";
 import { axeViolations, renderAt } from "../test/pages";
 import { pageTitle } from "./ResultPage";
+import { SAMPLE_BODY } from "./sample";
+
+/** The heading a check of the sample shows: its name, read from its text. */
+const SAMPLE_NAME = articleTitle(SAMPLE_BODY) ?? "";
 
 const PATH = `/check/${ARTICLE_ID}`;
 const GET = `GET /articles/${ARTICLE_ID}`;
@@ -45,7 +50,7 @@ function proof() {
 async function showing(article: ArticleResource, path = PATH) {
   mockFetch({ [`GET /articles/${article.id}`]: json(200, article) });
   const view = renderAt(path === PATH && article.id !== ARTICLE_ID ? `/check/${article.id}` : path);
-  await screen.findByRole("heading", { level: 1, name: "Fact check" });
+  await screen.findByRole("heading", { level: 1 });
   await screen.findByRole("region", { name: "The article" });
   return view;
 }
@@ -106,14 +111,14 @@ describe("loading (AC-8)", () => {
   it("shows no duplicate note for a new article or on a direct visit", async () => {
     mockFetch({ [GET]: json(200, DONE) });
     renderAt(PATH, { submitted: submitted(resource("queued"), true) });
-    await screen.findByRole("heading", { level: 1, name: "Fact check" });
+    await screen.findByRole("heading", { level: 1, name: SAMPLE_NAME });
     expect(screen.queryByText(/Already checked/)).not.toBeInTheDocument();
   });
 
   it("ignores router state for another article", async () => {
     const fetch = mockFetch({ [GET]: json(200, DONE) });
     renderAt(PATH, { submitted: submitted(resource("queued", { id: FAILED_ID }), false) });
-    await screen.findByText("Fact check", { selector: "h1" });
+    await screen.findByText(SAMPLE_NAME, { selector: "h1" });
     await screen.findByRole("region", { name: /^Claims \(/ });
     expect(fetch.count("GET", `/articles/${ARTICLE_ID}`)).toBe(1);
     expect(screen.queryByText(/Already checked/)).not.toBeInTheDocument();
@@ -122,7 +127,7 @@ describe("loading (AC-8)", () => {
   it("keeps one stream open under StrictMode", async () => {
     mockFetch({});
     renderAt(PATH, { submitted: submitted(resource("queued"), true) }, true);
-    await screen.findByRole("heading", { level: 1, name: "Fact check" });
+    await screen.findByRole("heading", { level: 1, name: SAMPLE_NAME });
     expect(FakeEventSource.open()).toHaveLength(1);
   });
 });
@@ -204,7 +209,7 @@ describe("live data (AC-11, AC-12, AC-15)", () => {
   it("folds the stream into the page, draws in live marks only, and settles with a GET on end", async () => {
     const fetch = mockFetch({ [GET]: json(200, DONE) });
     renderAt(PATH, { submitted: submitted(resource("queued"), true) });
-    await screen.findByRole("heading", { level: 1, name: "Fact check" });
+    await screen.findByRole("heading", { level: 1, name: SAMPLE_NAME });
     emit("snapshot", resource("verifying", { claims: PENDING_CLAIMS }), 4);
     const card = document.getElementById(`claim-${DONE_CLAIMS[0]?.id}`);
     expect(screen.getByText("checking… 0 of 8 claims done")).toBeInTheDocument();

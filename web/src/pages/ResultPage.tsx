@@ -18,6 +18,7 @@ import {
 } from "../lib/api";
 import { type ClaimTotals, deriveTotals } from "../lib/fold";
 import { segmentArticle } from "../lib/segments";
+import { articleTitle } from "../lib/title";
 import { useArticleStream } from "../lib/useArticleStream";
 import { useHashTarget } from "../lib/useHashTarget";
 import { claimAnchor, claimState, type Verdict } from "../lib/verdict";
@@ -28,7 +29,8 @@ import { AlertLine, PageNote } from "./PageNote";
 /**
  * `/check/:id` (spec 0015, AC-8 to AC-24): one fact check, live. It starts from the submit response in
  * router state (read once) or `GET /articles/{id}`, then `useArticleStream` keeps it current. The article
- * body shows in every status; the page never computes a verdict, a span, or an ID, only counts.
+ * body shows in every status; the page never computes a verdict, a span, or an ID, only counts. Its heading
+ * is the article's name, read from its text (`articleTitle`), under a small "Fact check" label.
  */
 
 const ARTICLE_ID = /^[0-9a-f]{64}$/;
@@ -172,6 +174,7 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
   const { status, claims, body, extraction, report, error } = resource;
 
   const totals = useMemo(() => deriveTotals(claims), [claims]);
+  const name = useMemo(() => articleTitle(body), [body]);
   const views = useMemo(() => (claims ?? []).map(toClaimView).sort((a, b) => a.idx - b.idx), [claims]);
   const flags = extraction?.flags ?? [];
   const noClaims = flags.includes("no_claims");
@@ -249,8 +252,9 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
       </div>
 
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-3">
-          <h1 className="m-0 text-h2 wide:text-h1">Fact check</h1>
+        <div className="flex min-w-0 grow basis-72 flex-col gap-3">
+          <p className="m-0 font-record text-label font-bold text-graphite uppercase">Fact check</p>
+          <h1 className="m-0 text-balance text-h2 wide:text-h1">{name ?? "Fact check"}</h1>
           <StatusLine
             status={status}
             claimsDone={totals?.done ?? null}

@@ -4,6 +4,9 @@ import { RoughShape } from "../components/RoughShape";
 
 /** The masthead, a skip link, the main column, and the footer every page shares. */
 
+/** The project's repository: the masthead asks you to star it. A plain link; the page fetches nothing from it. */
+export const REPO_URL = "https://github.com/easily-mistaken/fact-checker-agent";
+
 export interface PageShellProps {
   children: ReactNode;
 }
@@ -23,7 +26,7 @@ export function PageShell({ children }: PageShellProps) {
           <span className="font-hand text-note text-graphite">the editor's proof</span>
         </Link>
         <nav aria-label="Main">
-          <ul className="m-0 flex list-none gap-5 p-0">
+          <ul className="m-0 flex list-none flex-wrap gap-x-5 p-0">
             <li>
               <Link
                 to="/"
@@ -39,6 +42,17 @@ export function PageShell({ children }: PageShellProps) {
               >
                 Design system
               </Link>
+            </li>
+            <li>
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center gap-1.5 font-record text-label font-bold text-stamp-ink uppercase underline-offset-4 hover:underline"
+              >
+                <span aria-hidden="true">★</span> Star on GitHub
+                <span className="visually-hidden"> (opens in a new tab)</span>
+              </a>
             </li>
           </ul>
         </nav>
