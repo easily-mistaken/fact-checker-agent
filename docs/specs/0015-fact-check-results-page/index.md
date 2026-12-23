@@ -73,7 +73,7 @@ This spec builds the page people actually use. You paste an article on `/`, the 
   - 409 (the article is no longer `failed`, for example retried elsewhere): the page calls `GET /articles/{id}` and then `restart(thatResource)`;
   - 503 or a network error: an inline `role="alert"` line with the same wording as AC-7, and the button enabled again.
   Partial results stay visible under the error: a claim that got a verdict before the failure keeps its mark.
-- **AC-19**: A claim with `span_start` null, or one that `segmentArticle` pushed out by an overlap, shows as an `UnplacedClaimNote` after the article (spec 0013, as `ProofLayout` already does), still has its card in the claim list, and its card has no "show in the article" link (`placed={false}`).
+- **AC-19**: A claim with `span_start` null, or one that `segmentArticle` left no characters (every word belongs to a shorter claim, spec 0013 AC-19 as amended 2026-12-23), shows as an `UnplacedClaimNote` after the article (spec 0013, as `ProofLayout` already does), still has its card in the claim list, and its card has no "show in the article" link (`placed={false}`).
 
 *Claim list and click to claim*
 
