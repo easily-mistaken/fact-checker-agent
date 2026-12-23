@@ -41,6 +41,15 @@ async def test_health_reports_the_article_limit_from_settings(monkeypatch: pytes
     assert response.json() == {"status": "ok", "max_article_chars": 1234}
 
 
+async def test_health_reports_the_default_limit_when_none_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    # covers: spec 0015 AC-1
+    monkeypatch.delenv("FACTCHECK_EXTRACT__MAX_ARTICLE_CHARS", raising=False)
+    app = create_app(store=UpStore(), settings=Settings(_env_file=None))  # pyright: ignore[reportCallIssue]  -- real init arg
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        body = (await client.get("/health")).json()
+    assert body == {"status": "ok", "max_article_chars": 50_000}
+
+
 async def test_health_is_still_503_when_the_store_is_down() -> None:
     # covers: spec 0015 AC-1 (every other health behaviour unchanged)
     store = DownStore(StoreUnavailable("refused"))
@@ -108,6 +117,14 @@ async def test_the_served_document_is_the_function_s_document() -> None:
         "summary": "Fact check articles with LLM voting (spec 0010).",
         "version": "0.1.0",
     }
+
+
+def test_the_app_builds_its_document_once() -> None:
+    # covers: spec 0015 AC-2 (built once, cached)
+    app = create_app(store=UpStore(), settings=Settings(_env_file=None))  # pyright: ignore[reportCallIssue]  -- real init arg
+    first = app.openapi()
+    assert app.openapi() is first
+    assert first == openapi_document()
 
 
 def test_the_cli_prints_the_document_without_a_database_or_key(monkeypatch: pytest.MonkeyPatch) -> None:

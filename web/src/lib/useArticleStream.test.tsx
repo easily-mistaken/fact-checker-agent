@@ -127,6 +127,10 @@ describe("opening and folding (AC-12)", () => {
 });
 
 describe("a refused stream (AC-13, AC-14)", () => {
+  it("never waits less than 5 s, even before any failure is counted", () => {
+    expect(reopenDelay(0, false)).toBe(5_000);
+  });
+
   it("waits 5, 10, 20, then 30 s between reopens", () => {
     expect([1, 2, 3, 4, 5, 9].map((n) => reopenDelay(n, n >= 3))).toEqual([
       5_000, 10_000, 20_000, 30_000, 30_000, 30_000,

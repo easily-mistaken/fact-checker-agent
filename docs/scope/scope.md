@@ -26,7 +26,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 13 | Fault injection suite | Release 4 | done |
 | 14 | Design system & UI foundation | Release 5 | done |
 | 15 | Live verdict stream | Release 5 | done |
-| 16 | Fact check results page | Release 5 | in-progress |
+| 16 | Fact check results page | Release 5 | done |
 
 ## Foundations
 
@@ -231,7 +231,7 @@ spec [0014](../specs/0014-live-verdict-stream/index.md) · code in [src/factchec
 - [x] Verify it: `/check verify live verdict stream`
 - [x] Test it: `/test live verdict stream`
 
-### 16. Fact check results page · in-progress
+### 16. Fact check results page · done
 Paste an article, watch it get checked, and read the result: claim spans highlighted in the article by verdict colour, a claim list with votes and justifications, and the summary.
 **Done when:** you can submit an article, see verdicts arrive live, click a highlight to see its claim, and the page handles processing, failed, and `span=null` claims.
 spec [0015](../specs/0015-fact-check-results-page/index.md) · code in [web/src/](../../web/src/), [src/factcheck/api/app.py](../../src/factcheck/api/app.py)
@@ -241,8 +241,8 @@ spec [0015](../specs/0015-fact-check-results-page/index.md) · code in [web/src/
   - [x] Every state: submit errors, the duplicate note, not found and store down, retry waits, extraction flags, failed and retry, unplaced claims, vote details, click to claim, live draw in (AC-7 to AC-9, AC-15 to AC-21)
   - [x] A bad connection: reopen delays and the polling fallback (AC-13, AC-14)
   - [x] Accessible and proven: announcements, titles, `/design` and `design.md` updates, the Vitest suite, and the Playwright "Done when" test (AC-22 to AC-26)
-- [ ] Verify it: `/check verify fact check results page`
-- [ ] Test it: `/test fact check results page`
+- [x] Verify it: `/check verify fact check results page`
+- [x] Test it: `/test fact check results page`
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.

@@ -18,6 +18,7 @@ import type { ArticleResource } from "../lib/api";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { json, mockFetch, pending } from "../test/fetchMock";
 import { axeViolations, renderAt } from "../test/pages";
+import { pageTitle } from "./ResultPage";
 
 const PATH = `/check/${ARTICLE_ID}`;
 const GET = `GET /articles/${ARTICLE_ID}`;
@@ -457,5 +458,55 @@ describe("axe on every result state (AC-24)", () => {
     mockFetch({});
     const missing = renderAt("/check/nope");
     expect(await axeViolations(missing.container)).toEqual([]);
+  });
+});
+
+describe("edges (spec 0015 AC-10, AC-16, AC-18, AC-21, AC-24)", () => {
+  it.each([
+    ["no time", null],
+    ["a time already past", "2000-01-01T00:00:00Z"],
+  ])("says trying again now for a retried article with %s", async (_, at) => {
+    await showing(resource("queued", { attempts: 1, nextAttemptAt: at }));
+    expect(screen.getByText("Hit a snag, trying again now (attempt 2)")).toBeInTheDocument();
+  });
+
+  it("shows no summary for a done article with no report", async () => {
+    await showing(resource("done", { claims: DONE_CLAIMS, report: null }));
+    expect(screen.queryByRole("region", { name: "Summary" })).not.toBeInTheDocument();
+  });
+
+  it("says why when a 409 retry's fresh read fails too, and enables the button again", async () => {
+    mockFetch({
+      [`GET /articles/${FAILED_ID}`]: (n) =>
+        n === 1 ? json(200, FAILED) : json(503, { detail: "database unavailable" }),
+      [`POST /articles/${FAILED_ID}/retry`]: json(409, { detail: "not failed" }),
+    });
+    renderAt(`/check/${FAILED_ID}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("database unavailable");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(FakeEventSource.instances).toHaveLength(0);
+  });
+
+  it("leaves focus and the hash alone when the selected card leaves the page", async () => {
+    const id = DONE_CLAIMS[1]?.id ?? "";
+    mockFetch({ [GET]: pending() });
+    renderAt(`${PATH}#claim-${id}`, { submitted: submitted(resource("verifying", { claims: DONE_CLAIMS }), true) });
+    const card = document.getElementById(`claim-${id}`) as HTMLElement;
+    await vi.waitFor(() => expect(document.activeElement).toBe(card));
+    emit("snapshot", resource("done", { claims: [], flags: ["no_claims"] }), 9);
+    expect(document.getElementById(`claim-${id}`)).toBeNull();
+    expect(window.location.hash).toBe(`#claim-${id}`);
+    expect(document.querySelectorAll("[data-selected]")).toHaveLength(0);
+  });
+
+  it("titles the page by status and failed count", () => {
+    const totals = { supported: 1, refuted: 0, unverifiable: 0, failed: 0, pending: 0, done: 1, total: 1 };
+    expect(pageTitle("queued", null)).toBe("Checking… · factcheck");
+    expect(pageTitle("synthesising", totals)).toBe("Checking… · factcheck");
+    expect(pageTitle("done", totals)).toBe("Checked · factcheck");
+    expect(pageTitle("done", null)).toBe("Checked · factcheck");
+    expect(pageTitle("done", { ...totals, failed: 1 })).toBe("Partly checked · factcheck");
+    expect(pageTitle("failed", totals)).toBe("Could not finish · factcheck");
   });
 });

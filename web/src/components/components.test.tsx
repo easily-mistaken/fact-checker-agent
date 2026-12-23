@@ -4,13 +4,13 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ClaimView, Vote } from "../lib/verdict";
 import { Button } from "./Button";
-import { ClaimCard } from "./ClaimCard";
+import { ClaimCard, voteLine } from "./ClaimCard";
 import { MarginNote } from "./MarginNote";
 import { charCount, PasteBox } from "./PasteBox";
 import { ProofLayout } from "./ProofLayout";
 import { RoughShape, shapePaths } from "./RoughShape";
 import { Stamp, stampText } from "./Stamp";
-import { StatusLine, statusText } from "./StatusLine";
+import { retryText, StatusLine, statusText } from "./StatusLine";
 import { SummaryBox } from "./SummaryBox";
 import { UnplacedClaimNote } from "./UnplacedClaimNote";
 import { VerdictLabel } from "./VerdictLabel";
@@ -377,5 +377,168 @@ describe("ProofLayout (AC-7, AC-8, AC-19)", () => {
       })
       .join("");
     expect(text).toBe(body);
+  });
+});
+
+// --- Spec 0015: the props the results page added (AC-23) ---
+
+const DETAILED: Vote[] = [
+  { sampleIdx: 2, status: "failed", verdict: null, errorType: "LLMTimeout", model: "m", promptId: "verify@v1" },
+  {
+    sampleIdx: 0,
+    status: "ok",
+    verdict: "supported",
+    selfConfidence: 0.9,
+    reasoning: "The census table agrees.",
+    errorType: null,
+    model: "gpt-5.5-mini",
+    promptId: "verify@v3",
+  },
+  { sampleIdx: 1, status: "ok", verdict: "refuted", selfConfidence: null, reasoning: null, model: "gpt-5.5-mini" },
+];
+
+describe("PasteBox while submitting (spec 0015 AC-6, AC-23)", () => {
+  it("disables submit, says Sending…, and never calls onSubmit", async () => {
+    const onSubmit = vi.fn();
+    render(<PasteBox value="Some text" onChange={() => undefined} maxChars={100} onSubmit={onSubmit} submitting />);
+    const button = screen.getByRole("button", { name: "Sending…" });
+    expect(button).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Article text"), "{enter}");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("reads Check this article again once the send is over", () => {
+    const { rerender } = render(
+      <PasteBox value="x" onChange={() => undefined} maxChars={100} onSubmit={() => undefined} submitting />,
+    );
+    rerender(<PasteBox value="x" onChange={() => undefined} maxChars={100} onSubmit={() => undefined} />);
+    expect(screen.getByRole("button", { name: "Check this article" })).toBeEnabled();
+  });
+});
+
+describe("StatusLine retry and announce (spec 0015 AC-16, AC-22, AC-23)", () => {
+  it("says when a queued article tries again, with the attempt", () => {
+    const at = new Date(2026, 11, 23, 15, 4);
+    expect(retryText({ attempt: 2, at }, () => "3:04 PM")).toBe("Hit a snag, trying again at 3:04 PM (attempt 2)");
+    expect(retryText({ attempt: 3, at: null })).toBe("Hit a snag, trying again now (attempt 3)");
+  });
+
+  it("formats the time with the browser's clock words by default", () => {
+    const at = new Date(2026, 11, 23, 15, 4);
+    const expected = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(at);
+    expect(retryText({ attempt: 2, at })).toBe(`Hit a snag, trying again at ${expected} (attempt 2)`);
+  });
+
+  it("uses the retry words only while queued, so counts win once the article moves on", () => {
+    const retry = { attempt: 2, at: null };
+    expect(statusText("queued", null, null, retry)).toBe("Hit a snag, trying again now (attempt 2)");
+    expect(statusText("verifying", 1, 4, retry)).toBe("checking… 1 of 4 claims done");
+    expect(statusText("queued", null, null, null)).toBe("checking…");
+  });
+
+  it("drops the live region with announce={false}, and keeps it by default", () => {
+    const { rerender } = render(<StatusLine status="extracting" announce={false} />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByText("checking…")).toBeInTheDocument();
+    rerender(<StatusLine status="extracting" />);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+});
+
+describe("ClaimCard votes, selection, and focus (spec 0015 AC-20, AC-21, AC-23)", () => {
+  it("words each vote: verdict and confidence to 2 decimals, or failed with its error type", () => {
+    expect(voteLine(DETAILED[1] as Vote)).toBe("Vote 1: supported, self confidence 0.90");
+    expect(voteLine(DETAILED[2] as Vote)).toBe("Vote 2: refuted");
+    expect(voteLine(DETAILED[0] as Vote)).toBe("Vote 3: failed (LLMTimeout)");
+    expect(voteLine({ sampleIdx: 0, status: "failed", verdict: null })).toBe("Vote 1: failed");
+    expect(voteLine({ sampleIdx: 4, status: "ok", verdict: "unverifiable", selfConfidence: 0 })).toBe(
+      "Vote 5: unverifiable, self confidence 0.00",
+    );
+  });
+
+  it("lists the votes in sample order inside a closed details element", async () => {
+    render(<ClaimCard claim={claim({ votes: DETAILED })} />);
+    const summary = screen.getByText("Show the 3 votes");
+    const details = summary.closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    await userEvent.click(summary);
+    expect(details.open).toBe(true);
+    const lines = within(details)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(lines).toEqual([
+      "Vote 1: supported, self confidence 0.90The census table agrees.gpt-5.5-mini · verify@v3",
+      "Vote 2: refutedgpt-5.5-mini",
+      "Vote 3: failed (LLMTimeout)",
+    ]);
+  });
+
+  it("says vote, not votes, for a single vote", () => {
+    render(<ClaimCard claim={claim({ votes: [{ sampleIdx: 0, status: "ok", verdict: "supported" }] })} />);
+    expect(screen.getByText("Show the 1 vote")).toBeInTheDocument();
+  });
+
+  it("shows no vote list for a pending claim, an empty tally, or with showVotes={false}", () => {
+    const { rerender, container } = render(
+      <ClaimCard claim={claim({ status: "pending", verdict: null, votes: null })} />,
+    );
+    expect(container.querySelector("details")).toBeNull();
+    rerender(<ClaimCard claim={claim({ votes: [] })} />);
+    expect(container.querySelector("details")).toBeNull();
+    rerender(<ClaimCard claim={claim()} showVotes={false} />);
+    expect(container.querySelector("details")).toBeNull();
+  });
+
+  it("keeps the list open when the claim updates", async () => {
+    const { rerender } = render(<ClaimCard claim={claim({ votes: DETAILED })} />);
+    await userEvent.click(screen.getByText("Show the 3 votes"));
+    rerender(<ClaimCard claim={claim({ votes: DETAILED, justification: "Updated." })} />);
+    expect((screen.getByText("Show the 3 votes").closest("details") as HTMLDetailsElement).open).toBe(true);
+    expect(screen.getByText("Updated.")).toBeInTheDocument();
+  });
+
+  it("can take focus from script but is not in the tab order", async () => {
+    render(
+      <>
+        <button type="button">Before</button>
+        <ClaimCard claim={claim()} showVotes={false} placed={false} />
+      </>,
+    );
+    const card = document.getElementById("claim-c1") as HTMLElement;
+    expect(card.tabIndex).toBe(-1);
+    card.focus();
+    expect(document.activeElement).toBe(card);
+    screen.getByRole("button", { name: "Before" }).focus();
+    await userEvent.tab();
+    expect(document.activeElement).not.toBe(card);
+  });
+
+  it("marks the selected card and draws its box in stamp ink", () => {
+    const { container, rerender } = render(<ClaimCard claim={claim()} selected />);
+    const card = container.querySelector("article") as HTMLElement;
+    expect(card).toHaveAttribute("data-selected", "true");
+    expect((card.querySelector("svg") as SVGElement).style.color).toBe("var(--stamp-ink)");
+    rerender(<ClaimCard claim={claim()} />);
+    expect(card).not.toHaveAttribute("data-selected");
+    expect((card.querySelector("svg") as SVGElement).style.color).toBe("var(--border)");
+  });
+});
+
+describe("ProofLayout animateIds (spec 0015 AC-15, AC-23)", () => {
+  const body = "One fact here. Another fact there.";
+  const first = claim({ id: "a", idx: 0, spanStart: 0, spanEnd: 14 });
+  const second = claim({ id: "b", idx: 1, spanStart: 15, spanEnd: body.length });
+
+  it("draws in only the marks whose claim id is in the set", () => {
+    render(<ProofLayout body={body} claims={[first, second]} animateIds={new Set(["b"])} />);
+    expect(document.getElementById("mark-a")).not.toHaveAttribute("data-animate-in");
+    expect(document.getElementById("mark-b")).toHaveAttribute("data-animate-in");
+  });
+
+  it("still draws in every mark with animateIn, and none with neither", () => {
+    const { rerender } = render(<ProofLayout body={body} claims={[first, second]} animateIn animateIds={new Set()} />);
+    expect(document.querySelectorAll(".mark[data-animate-in]")).toHaveLength(2);
+    rerender(<ProofLayout body={body} claims={[first, second]} />);
+    expect(document.querySelectorAll(".mark[data-animate-in]")).toHaveLength(0);
   });
 });

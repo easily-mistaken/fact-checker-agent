@@ -1,7 +1,7 @@
 # 0015. Fact check results page: paste, watch it live, read the proof
 
 **Date**: 2026-12-23
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
