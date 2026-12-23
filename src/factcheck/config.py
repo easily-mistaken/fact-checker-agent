@@ -181,6 +181,24 @@ class ApiConfig(BaseModel):
     web_dir: Path = Path("web/dist")
     """The built frontend `serve` hands out (spec 0013). A relative path is resolved against the working
     directory once, when the app is built. Missing is fine: the API still runs and warns `api.web_missing`."""
+    stream_poll_s: PositiveFloat = Field(default=0.5, le=10)
+    """How often an open event stream asks the store for new events (spec 0014)."""
+    stream_max_s: PositiveFloat = Field(default=600, le=86400)
+    """How long one event stream stays open before the server closes it, with no `end` event."""
+    stream_outage_s: PositiveFloat = Field(default=30, le=3600)
+    """How long polls may keep failing before the server closes the stream, with no `end` event."""
+    max_streams: PositiveInt = Field(default=100, le=10000)
+    """Open event streams per API process; one more is refused with 503."""
+
+    @model_validator(mode="after")
+    def _poll_inside_the_stream_limits(self) -> Self:
+        if self.stream_poll_s >= self.stream_max_s or self.stream_poll_s >= self.stream_outage_s:
+            raise ValueError(
+                "FACTCHECK_API__STREAM_POLL_S must be below both FACTCHECK_API__STREAM_MAX_S and "
+                f"FACTCHECK_API__STREAM_OUTAGE_S, got stream_poll_s={self.stream_poll_s}, "
+                f"stream_max_s={self.stream_max_s}, stream_outage_s={self.stream_outage_s}"
+            )
+        return self
 
 
 def _is_odd(value: int) -> int:

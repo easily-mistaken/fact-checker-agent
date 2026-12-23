@@ -3,6 +3,9 @@
 These are not the storage models: each field is chosen, so a lease field, a lease token, raw model
 output, tokens, or latency can never reach a client by accident (AC-6). The domain `Literal` types and
 `VerdictCounts` are reused as they are.
+
+The event stream (spec 0014) reuses these shapes: a `claim` event is a `ClaimOut`, built by the same
+`claim_out` as the snapshot, so the two cannot drift.
 """
 
 from datetime import datetime
@@ -11,13 +14,22 @@ from typing import Literal
 from pydantic import BaseModel, NonNegativeInt
 
 from factcheck.models import (
+    ArticleEvent,
     ArticleResult,
     ArticleStatus,
+    Claim,
+    ClaimsExtracted,
+    ClaimTallied,
     ClaimVerdict,
     ConfidenceLabel,
+    EventVote,
     ExtractionFlag,
+    ExtractionResult,
+    Report,
+    ReportSaved,
     ReportSource,
     SpanMethod,
+    StatusChanged,
     Verdict,
     VerdictCounts,
     Vote,
@@ -123,7 +135,34 @@ class Health(BaseModel):
     status: Literal["ok"]
 
 
-def _vote_out(vote: Vote) -> VoteOut:
+class StatusEvent(BaseModel):
+    """`event: status`: the article's status after a change, with the same rules as `ArticleResource`."""
+
+    status: ArticleStatus
+    attempts: NonNegativeInt
+    next_attempt_at: datetime | None
+    """When a `queued` article becomes claimable; null in any other status."""
+    error: ArticleError | None
+    """The stored error, only when `failed`."""
+
+
+class ExtractionEvent(BaseModel):
+    """`event: extraction`: the extraction and every claim, all `pending`."""
+
+    extraction: ExtractionInfo
+    claims: list[ClaimOut]
+
+
+class EndEvent(BaseModel):
+    """`event: end`: the stream is over and the article is final. It carries no `id`."""
+
+    status: Literal["done", "failed"]
+
+
+type EventOut = StatusEvent | ExtractionEvent | ClaimOut | ReportOut
+
+
+def _vote_out(vote: Vote | EventVote) -> VoteOut:
     return VoteOut(
         sample_idx=vote.sample_idx,
         status=vote.status,
@@ -136,6 +175,46 @@ def _vote_out(vote: Vote) -> VoteOut:
     )
 
 
+def claim_out(claim: Claim, tally: ClaimVerdict | ClaimTallied | None) -> ClaimOut:
+    """One claim as the API shows it: `pending` with no tally, else the tally's status. Pure.
+
+    The snapshot (`article_resource`) and the `claim` event both build claims here.
+    """
+    return ClaimOut(
+        id=claim.id,
+        idx=claim.idx,
+        text=claim.text,
+        quote=claim.quote,
+        span_start=claim.span_start,
+        span_end=claim.span_end,
+        span_match=claim.span_match,
+        span_score=claim.span_score,
+        status="pending" if tally is None else tally.status,
+        verdict=None if tally is None else tally.verdict,
+        agreement=None if tally is None else tally.agreement,
+        confidence=None if tally is None else tally.confidence,
+        justification=None if tally is None else tally.justification,
+        counts=None if tally is None else tally.counts,
+        votes=None if tally is None else [_vote_out(v) for v in tally.votes],
+    )
+
+
+def _article_error(status: ArticleStatus, error_type: str | None, message: str | None) -> ArticleError | None:
+    return ArticleError(type=error_type, message=message) if status == "failed" and error_type is not None else None
+
+
+def _report_out(report: Report | ReportSaved) -> ReportOut:
+    return ReportOut(summary=report.summary, commentary=report.commentary, source=report.source, totals=report.totals)
+
+
+def _extraction_info(extraction: ExtractionResult | ClaimsExtracted) -> ExtractionInfo:
+    return ExtractionInfo(
+        flags=list(extraction.flags),
+        duplicates_dropped=extraction.duplicates_dropped,
+        invalid_dropped=extraction.invalid_dropped,
+    )
+
+
 def article_resource(result: ArticleResult) -> ArticleResource:
     """Map a stored result to the public resource (spec 0010, AC-4 and AC-5). Pure."""
     a = result.article
@@ -145,28 +224,7 @@ def article_resource(result: ArticleResult) -> ArticleResource:
     info: ExtractionInfo | None = None
     if extraction is not None:
         tallies: dict[str, ClaimVerdict] = {v.claim_id: v for v in result.verdicts}
-        claims = []
-        for claim in extraction.claims:
-            tally = tallies.get(claim.id)
-            claims.append(
-                ClaimOut(
-                    id=claim.id,
-                    idx=claim.idx,
-                    text=claim.text,
-                    quote=claim.quote,
-                    span_start=claim.span_start,
-                    span_end=claim.span_end,
-                    span_match=claim.span_match,
-                    span_score=claim.span_score,
-                    status="pending" if tally is None else tally.status,
-                    verdict=None if tally is None else tally.verdict,
-                    agreement=None if tally is None else tally.agreement,
-                    confidence=None if tally is None else tally.confidence,
-                    justification=None if tally is None else tally.justification,
-                    counts=None if tally is None else tally.counts,
-                    votes=None if tally is None else [_vote_out(v) for v in tally.votes],
-                )
-            )
+        claims = [claim_out(claim, tallies.get(claim.id)) for claim in extraction.claims]
         counted = VerdictCounts.of_claims(result.verdicts)
         totals = Totals(
             supported=counted.supported,
@@ -175,12 +233,7 @@ def article_resource(result: ArticleResult) -> ArticleResource:
             failed=counted.failed,
             pending=len(extraction.claims) - len(result.verdicts),
         )
-        info = ExtractionInfo(
-            flags=list(extraction.flags),
-            duplicates_dropped=extraction.duplicates_dropped,
-            invalid_dropped=extraction.invalid_dropped,
-        )
-    report = result.report
+        info = _extraction_info(extraction)
     return ArticleResource(
         id=a.id,
         status=a.status,
@@ -189,23 +242,33 @@ def article_resource(result: ArticleResult) -> ArticleResource:
         created_at=a.created_at,
         updated_at=a.updated_at,
         next_attempt_at=a.available_at if a.status == "queued" else None,
-        error=(
-            ArticleError(type=a.last_error_type, message=a.last_error)
-            if a.status == "failed" and a.last_error_type is not None
-            else None
-        ),
+        error=_article_error(a.status, a.last_error_type, a.last_error),
         body=a.body,
         extraction=info,
         totals=totals,
         claims=claims,
-        report=(
-            None
-            if report is None
-            else ReportOut(
-                summary=report.summary, commentary=report.commentary, source=report.source, totals=report.totals
-            )
-        ),
+        report=None if result.report is None else _report_out(result.report),
     )
+
+
+def event_out(event: ArticleEvent) -> EventOut:
+    """The public shape of a stored event, sent as its `data` (spec 0014, AC-12). Pure."""
+    match event.data:
+        case StatusChanged() as status:
+            return StatusEvent(
+                status=status.status,
+                attempts=status.attempts,
+                next_attempt_at=status.available_at if status.status == "queued" else None,
+                error=_article_error(status.status, status.error_type, status.error),
+            )
+        case ClaimsExtracted() as extracted:
+            return ExtractionEvent(
+                extraction=_extraction_info(extracted), claims=[claim_out(c, None) for c in extracted.claims]
+            )
+        case ClaimTallied() as tallied:
+            return claim_out(tallied.claim, tallied)
+        case ReportSaved() as report:
+            return _report_out(report)
 
 
 def submitted(resource: ArticleResource, *, created: bool) -> SubmittedArticle:

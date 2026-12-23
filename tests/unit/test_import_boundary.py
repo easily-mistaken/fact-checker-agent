@@ -115,7 +115,7 @@ def test_api_modules_load_no_storage_llm_or_cli_library() -> None:
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     modules, loaded = out.stdout.strip().split("|")
-    assert modules == "app,errors,limits,logs,schemas,web"
+    assert modules == "app,errors,limits,logs,schemas,streams,web"
     assert loaded == ""
 
 

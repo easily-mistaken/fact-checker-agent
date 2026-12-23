@@ -225,8 +225,8 @@ spec [0014](../specs/0014-live-verdict-stream/index.md)
 - [x] Design it (spec): `/architect live verdict stream`
 - [ ] Build it: `/develop live verdict stream`
   - [x] The event log: event models, `article_events` and `articles.event_seq` (revision 0004), every `PostgresStore` write appends in its own transaction, `events_after` (AC-3 to AC-10)
-  - [ ] The stream: `GET /articles/{id}/events` with snapshot, deltas, `Last-Event-ID` resume, and `end`, plus the "Done when" test (AC-2, AC-11 to AC-14, AC-20)
-  - [ ] Bounds: stream slot cap, lifetime and outage closes, the SIGTERM stop event, `api.stream_*` logs (AC-1, AC-15 to AC-19)
+  - [x] The stream: `GET /articles/{id}/events` with snapshot, deltas, `Last-Event-ID` resume, and `end`, plus the "Done when" test (AC-2, AC-11 to AC-14, AC-20)
+  - [x] Bounds: stream slot cap, lifetime and outage closes, the SIGTERM stop event, `api.stream_*` logs (AC-1, AC-15 to AC-19)
   - [ ] Proof under faults: event log checks in the chaos oracle, plus two self tests (AC-21)
 - [ ] Verify it: `/check verify live verdict stream`
 - [ ] Test it: `/test live verdict stream`

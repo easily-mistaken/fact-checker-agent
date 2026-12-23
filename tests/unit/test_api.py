@@ -1,5 +1,6 @@
 """The API offline (spec 0010): the response mapping, the hidden fields, error mapping, config, and `serve`."""
 
+import signal
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -17,11 +18,12 @@ from api_support import (
     result,
     verified,
 )
+from fastapi import FastAPI
 from structlog.testing import capture_logs
 from structlog.typing import EventDict
 from typer.testing import CliRunner
 
-from factcheck.api.app import create_app, max_request_bytes
+from factcheck.api.app import create_app, max_request_bytes, stream_state
 from factcheck.api.limits import declared_length
 from factcheck.api.schemas import article_resource, submitted
 from factcheck.cli import app as cli_app
@@ -296,7 +298,13 @@ async def test_openapi_lists_the_routes() -> None:
     # covers: AC-7, AC-11, AC-12, AC-13
     async for client in _client(DownStore(StoreError("unused"))):
         paths = (await client.get("/openapi.json")).json()["paths"]
-        assert set(paths) == {"/articles", "/articles/{article_id}", "/articles/{article_id}/retry", "/health"}
+        assert set(paths) == {
+            "/articles",
+            "/articles/{article_id}",
+            "/articles/{article_id}/retry",
+            "/articles/{article_id}/events",  # spec 0014, AC-11
+            "/health",
+        }
 
 
 # --- Body cap and its log lines (AC-10, AC-17). The store is down, so a 413 proves no route ran. ---
@@ -538,12 +546,14 @@ def test_serve_runs_uvicorn_with_the_flags_and_closes_the_store(monkeypatch: pyt
 
     store = ScriptedStore()
     seen: list[uvicorn.Config] = []
+    servers: list[uvicorn.Server] = []
 
     async def connect(settings: Settings) -> ScriptedStore:
         return store
 
     async def serve(self: uvicorn.Server) -> None:
         seen.append(self.config)
+        servers.append(self)
 
     monkeypatch.setenv("FACTCHECK_DATABASE_URL", "postgresql+psycopg://u:p@127.0.0.1:1/db")
     monkeypatch.setenv("FACTCHECK_API__PORT", "9000")
@@ -560,6 +570,13 @@ def test_serve_runs_uvicorn_with_the_flags_and_closes_the_store(monkeypatch: pyt
         "on",
     )
     assert store.closed == 1
+    # spec 0014, AC-17: a graceful shutdown backstop, and the exit handler ends every open stream
+    assert config.timeout_graceful_shutdown == 5
+    web = config.app
+    assert isinstance(web, FastAPI)
+    servers[0].handle_exit(signal.SIGTERM, None)
+    assert servers[0].should_exit
+    assert stream_state(web).stop.is_set()
 
 
 def test_serve_takes_host_and_port_from_settings_without_flags(monkeypatch: pytest.MonkeyPatch) -> None:

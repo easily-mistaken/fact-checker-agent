@@ -215,16 +215,16 @@ Skateboard: the first milestone is the usable whole (a log that is always right,
 5. [x] `db` tests: one per row of the AC-5 table, the repeat test, the concurrent gapless test, the rollback tests, and the key scan, satisfies **AC-5**, **AC-6**, **AC-7**, **AC-8**, **AC-9**.
 
 **Milestone 2: The stream** (the skateboard rolls)
-6. `ApiConfig.stream_poll_s` (the other three settings can land here too) and `.env.example`, satisfies **AC-2**.
-7. `api/schemas.py`: the shared `ClaimOut` helper, `StatusEvent`, `ExtractionEvent`, `EndEvent`, and the pure `event_out`, with unit tests, satisfies **AC-12**.
-8. `api/app.py`: the route, its start dependency (snapshot or resume, `Last-Event-ID` rules), and the poll loop with the end rule, unit tested on a `ScriptedStore` that serves events, satisfies **AC-11**, **AC-12**, **AC-13**, **AC-14**, **AC-15**.
-9. `tests/db/test_api_stream.py`: the "Done when" test and the retry case, satisfies **AC-20**.
+6. [x] `ApiConfig.stream_poll_s` (the other three settings can land here too) and `.env.example`, satisfies **AC-2**.
+7. [x] `api/schemas.py`: the shared `ClaimOut` helper, `StatusEvent`, `ExtractionEvent`, `EndEvent`, and the pure `event_out`, with unit tests, satisfies **AC-12**.
+8. [x] `api/app.py`: the route, its start dependency (snapshot or resume, `Last-Event-ID` rules), and the poll loop with the end rule, unit tested on a `ScriptedStore` that serves events, satisfies **AC-11**, **AC-12**, **AC-13**, **AC-14**, **AC-15**.
+9. [x] `tests/db/test_api_stream.py`: the "Done when" test and the retry case, satisfies **AC-20**.
 
 **Milestone 3: Bounds** (it can't hold the API)
-10. The `stream_slot` dependency and the 503, the lifetime cap, and outage handling, with the count test over every close path, satisfies **AC-15**, **AC-16**, **AC-18**.
-11. `stream_stop`, `stop_streams`, the `uvicorn.Server` subclass in `cli.py`, `timeout_graceful_shutdown=5`, and the SIGTERM subprocess test, satisfies **AC-17**.
-12. The `api.stream_*` log lines, with a test that no event data reaches a log, satisfies **AC-19**.
-13. Confirm no dependency changed, satisfies **AC-1**.
+10. [x] The `stream_slot` dependency and the 503, the lifetime cap, and outage handling, with the count test over every close path, satisfies **AC-15**, **AC-16**, **AC-18**.
+11. [x] `stream_stop`, `stop_streams`, the `uvicorn.Server` subclass in `cli.py`, `timeout_graceful_shutdown=5`, and the SIGTERM subprocess test, satisfies **AC-17**.
+12. [x] The `api.stream_*` log lines, with a test that no event data reaches a log, satisfies **AC-19**.
+13. [x] Confirm no dependency changed, satisfies **AC-1**.
 
 **Milestone 4: Proof under faults**
 14. `_check_events` in the chaos oracle, called from `check_run`, plus the two new oracle self tests; run `uv run pytest tests/db/chaos` and `uv run pytest -m chaos`, satisfies **AC-21**.

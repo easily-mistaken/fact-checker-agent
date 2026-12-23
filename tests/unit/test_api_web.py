@@ -185,7 +185,13 @@ async def test_api_routes_answer_as_before_and_docs_carry_no_csp(site: httpx.Asy
     assert "swagger" in docs.text.lower()
     assert (await site.get("/redoc")).status_code == 200
     spec = await site.get("/openapi.json")
-    api_paths = {"/articles", "/articles/{article_id}", "/articles/{article_id}/retry", "/health"}
+    api_paths = {
+        "/articles",
+        "/articles/{article_id}",
+        "/articles/{article_id}/retry",
+        "/articles/{article_id}/events",  # spec 0014
+        "/health",
+    }
     assert set(spec.json()["paths"]) == api_paths
 
 
