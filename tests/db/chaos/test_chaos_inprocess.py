@@ -561,3 +561,44 @@ async def test_oracle_catches_wrong_verdicts(migrated: str, raw: Engine, clean: 
     )
     problems = await run_chaos(harness, migrated, llm_class=FlipsOnRetry)
     assert any(p.startswith("AC-2: article 1 claim 0") for p in problems), problems
+
+
+async def clean_run(migrated: str, raw: Engine) -> Harness:
+    """A run with no faults, which the oracle must pass, for the event log self tests to break."""
+    harness = Harness(
+        raw=raw,
+        articles=chaos_articles(SELF_TEST_SEED, ARTICLES),
+        plan=FaultPlan(SELF_TEST_SEED, 0.0),
+        store_faults=False,
+        duplicates=False,
+    )
+    assert await run_chaos(harness, migrated) == []
+    return harness
+
+
+def _problems_after(harness: Harness, sql: str) -> list[str]:
+    with harness.raw.begin() as conn:
+        conn.execute(text(sql), {"id": harness.articles[0].id})
+    return check_run(harness.raw, harness.articles, harness.calls.entries, harness.snapshots, K)
+
+
+async def test_oracle_catches_a_gap_in_the_event_log(migrated: str, raw: Engine, clean: None) -> None:
+    """Spec 0014, AC-21: an event row deleted by raw SQL leaves a gap; the event check trips."""
+    harness = await clean_run(migrated, raw)
+    sql = "DELETE FROM article_events WHERE article_id = :id AND seq = 2"
+    problems = await asyncio.to_thread(_problems_after, harness, sql)
+    assert any(p.startswith("AC-21: article 1 events have seq") for p in problems), problems
+
+
+async def test_oracle_catches_a_second_report_event(migrated: str, raw: Engine, clean: None) -> None:
+    """Spec 0014, AC-21: a second report event inserted by raw SQL (numbered in order); the event check trips."""
+    harness = await clean_run(migrated, raw)
+    sql = (
+        "WITH bumped AS (UPDATE articles SET event_seq = event_seq + 1 WHERE id = :id RETURNING event_seq)"
+        " INSERT INTO article_events (article_id, seq, kind, data)"
+        " SELECT :id, bumped.event_seq, 'report', e.data FROM bumped, article_events e"
+        " WHERE e.article_id = :id AND e.kind = 'report'"
+    )
+    problems = await asyncio.to_thread(_problems_after, harness, sql)
+    assert any(p.startswith("AC-21: article 1 events hold 2 report events") for p in problems), problems
+    assert not any("have seq" in p for p in problems), "numbered in order, so only the report check trips"

@@ -221,13 +221,13 @@ spec [0013](../specs/0013-design-system-ui-foundation/index.md) · code in [web/
 ### 15. Live verdict stream · in-progress
 `GET /articles/{id}/events` streams status changes and each claim verdict as it lands, so the UI updates live instead of polling.
 **Done when:** a client sees every status change and verdict in order, and a reconnecting client catches up without missing or duplicating events.
-spec [0014](../specs/0014-live-verdict-stream/index.md)
+spec [0014](../specs/0014-live-verdict-stream/index.md) · code in [src/factcheck/api/app.py](../../src/factcheck/api/app.py), [src/factcheck/db/store.py](../../src/factcheck/db/store.py)
 - [x] Design it (spec): `/architect live verdict stream`
-- [ ] Build it: `/develop live verdict stream`
+- [x] Build it: `/develop live verdict stream`
   - [x] The event log: event models, `article_events` and `articles.event_seq` (revision 0004), every `PostgresStore` write appends in its own transaction, `events_after` (AC-3 to AC-10)
   - [x] The stream: `GET /articles/{id}/events` with snapshot, deltas, `Last-Event-ID` resume, and `end`, plus the "Done when" test (AC-2, AC-11 to AC-14, AC-20)
   - [x] Bounds: stream slot cap, lifetime and outage closes, the SIGTERM stop event, `api.stream_*` logs (AC-1, AC-15 to AC-19)
-  - [ ] Proof under faults: event log checks in the chaos oracle, plus two self tests (AC-21)
+  - [x] Proof under faults: event log checks in the chaos oracle, plus two self tests (AC-21)
 - [ ] Verify it: `/check verify live verdict stream`
 - [ ] Test it: `/test live verdict stream`
 

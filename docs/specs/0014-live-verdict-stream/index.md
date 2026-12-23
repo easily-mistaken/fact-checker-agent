@@ -227,7 +227,7 @@ Skateboard: the first milestone is the usable whole (a log that is always right,
 13. [x] Confirm no dependency changed, satisfies **AC-1**.
 
 **Milestone 4: Proof under faults**
-14. `_check_events` in the chaos oracle, called from `check_run`, plus the two new oracle self tests; run `uv run pytest tests/db/chaos` and `uv run pytest -m chaos`, satisfies **AC-21**.
+14. [x] `_check_events` in the chaos oracle, called from `check_run`, plus the two new oracle self tests; run `uv run pytest tests/db/chaos` and `uv run pytest -m chaos`, satisfies **AC-21**.
 
 ## Consequences
 
