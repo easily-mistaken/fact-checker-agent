@@ -651,6 +651,18 @@ def serve(
 
 
 @app.command()
+def openapi() -> None:
+    """Print the API's OpenAPI document as JSON, the source of the frontend's types (spec 0015, AC-3).
+
+    Needs no database and no API key. Commit it: `uv run factcheck openapi > web/openapi.json`.
+    """
+    # Imported here, so the other commands never load FastAPI (spec 0010, AC-15).
+    from factcheck.api.app import openapi_document
+
+    sys.stdout.write(json.dumps(openapi_document(), indent=2, ensure_ascii=False) + "\n")
+
+
+@app.command()
 def submit(
     source: str = typer.Argument(..., metavar="PATH|-", help="Article file, or - to read stdin."),
     json_out: bool = typer.Option(False, "--json", help="Print only the article JSON on stdout."),

@@ -81,12 +81,37 @@ describe("/design (AC-9, AC-12)", () => {
   });
 });
 
+describe("/design shows the states spec 0015 added (spec 0015 AC-23)", () => {
+  it.each([
+    "Sending (submitting)",
+    "queued, hit a snag, trying again at a time (retry)",
+    "queued, hit a snag, trying again now (retry)",
+    "Not a live region (announce={false})",
+    "Selected (the URL hash names it)",
+    "With each vote's detail (open the list)",
+    "Without the vote list (showVotes={false})",
+    "Drawing in only the verdicts that arrived live (animateIds)",
+  ])("has a heading for %s", (title) => {
+    renderDesign();
+    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+  });
+
+  it("shows each new state as it is named", () => {
+    const { container } = renderDesign();
+    expect(screen.getByRole("button", { name: "Sending…" })).toBeDisabled();
+    expect(screen.getByText("Hit a snag, trying again now (attempt 3)")).toBeInTheDocument();
+    expect(container.querySelector("#claim-selected-demo")).toHaveAttribute("data-selected", "true");
+    expect(container.querySelector("#claim-no-votes-demo details")).toBeNull();
+    expect(container.querySelector("#claim-votes-demo details")).not.toBeNull();
+  });
+});
+
 describe("keyboard (AC-8)", () => {
   it("tabs through every control in DOM order, which is reading order", async () => {
     const { container } = renderDesign();
-    const focusable = [...container.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), textarea")].filter(
-      (el) => el.tabIndex >= 0,
-    );
+    const focusable = [
+      ...container.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), textarea, details > summary"),
+    ].filter((el) => el.tabIndex >= 0);
     expect(container.querySelectorAll("[tabindex]:not([tabindex='-1']):not([tabindex='0'])")).toHaveLength(0);
     const visited: HTMLElement[] = [];
     for (let i = 0; i < focusable.length; i++) {

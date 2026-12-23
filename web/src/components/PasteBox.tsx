@@ -5,7 +5,8 @@ import { RoughShape } from "./RoughShape";
 /**
  * Where an article is pasted (spec 0013, AC-7): a labelled textarea, a live character count against
  * `maxChars`, and a submit button that is disabled while the text is over the limit.
- * Characters are counted as code points, the way the API counts them, not UTF-16 units.
+ * Characters are counted as code points, the way the API counts them, not UTF-16 units. While
+ * `submitting`, the button is disabled and reads "Sending…", so a double click cannot send twice.
  */
 
 export interface PasteBoxProps {
@@ -14,6 +15,8 @@ export interface PasteBoxProps {
   maxChars: number;
   onSubmit: (value: string) => void;
   label?: string;
+  /** A send is in flight (spec 0015, AC-6). */
+  submitting?: boolean;
 }
 
 const numbers = new Intl.NumberFormat("en");
@@ -22,7 +25,14 @@ export function charCount(text: string): number {
   return [...text].length;
 }
 
-export function PasteBox({ value, onChange, maxChars, onSubmit, label = "Article text" }: PasteBoxProps) {
+export function PasteBox({
+  value,
+  onChange,
+  maxChars,
+  onSubmit,
+  label = "Article text",
+  submitting = false,
+}: PasteBoxProps) {
   const id = useId();
   const countId = `${id}-count`;
   const count = charCount(value);
@@ -30,7 +40,7 @@ export function PasteBox({ value, onChange, maxChars, onSubmit, label = "Article
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!over) {
+    if (!over && !submitting) {
       onSubmit(value);
     }
   }
@@ -67,8 +77,8 @@ export function PasteBox({ value, onChange, maxChars, onSubmit, label = "Article
           {numbers.format(count)} / {numbers.format(maxChars)} characters
           {over && <span>{` · ${numbers.format(count - maxChars)} over the limit`}</span>}
         </p>
-        <Button type="submit" disabled={over} seedKey="paste-box-submit">
-          Check this article
+        <Button type="submit" disabled={over || submitting} seedKey="paste-box-submit">
+          {submitting ? "Sending…" : "Check this article"}
         </Button>
       </div>
     </form>

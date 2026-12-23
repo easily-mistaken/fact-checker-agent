@@ -36,8 +36,13 @@
     color: var(--paper);
   }
 
-  /* AC-8: every focusable element shows a solid 3px stamp ink ring, 4px out. */
-  :focus-visible {
+  /*
+   * AC-8: every focusable element shows a solid 3px stamp ink ring, 4px out. An element only script can
+   * focus (tabindex -1, like a claim card a mark's link moves focus to) shows it on any focus, since the
+   * browser's focus-visible guess hides it after a mouse click (spec 0015, AC-21, AC-26).
+   */
+  :focus-visible,
+  [tabindex="-1"]:focus {
     outline: var(--focus-width) solid var(--stamp-ink);
     outline-offset: var(--focus-offset);
   }

@@ -1,0 +1,1186 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "factcheck",
+    "summary": "Fact check articles with LLM voting (spec 0010).",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/articles": {
+      "post": {
+        "summary": "Submit Article",
+        "description": "Store an article and queue it for the worker. Resubmitting stored text returns it unchanged.",
+        "operationId": "submit_article_articles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "A new article was stored and queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmittedArticle"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The text was already stored; nothing was queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmittedArticle"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/articles/{article_id}": {
+      "get": {
+        "summary": "Read Article",
+        "description": "The article's status, claims with spans and votes, and the report once stored.",
+        "operationId": "read_article_articles__article_id__get",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Article Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleResource"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/articles/{article_id}/retry": {
+      "post": {
+        "summary": "Retry Article",
+        "description": "Queue a `failed` article again, with attempts reset to 0. Any other status is 409.",
+        "operationId": "retry_article_articles__article_id__retry_post",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Article Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleResource"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/articles/{article_id}/events": {
+      "get": {
+        "summary": "Stream Events",
+        "description": "Status changes, the claim list, each claim verdict, and the report as they land (spec 0014).\n\nStarts with `snapshot` (the `GET /articles/{id}` body), or with no snapshot when `Last-Event-ID` names\nan event the article has; then `status`, `extraction`, `claim`, and `report` events with `id` set to\ntheir seq; then `end` on `done` or `failed`. A close with no `end` (lifetime, outage, shutdown) is\nmeant to be resumed with `Last-Event-ID`.\n\nEach `event:` carries one schema as its `data`: `snapshot` an `ArticleResource`, `status` a\n`StatusEvent`, `extraction` an `ExtractionEvent`, `claim` a `ClaimOut`, `report` a `ReportOut`, and\n`end` an `EndEvent`.",
+        "operationId": "stream_events_articles__article_id__events_get",
+        "parameters": [
+          {
+            "name": "article_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Article Id"
+            }
+          },
+          {
+            "name": "last-event-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Resume after this event id",
+              "title": "Last-Event-Id"
+            },
+            "description": "Resume after this event id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "description": "200 with the article size limit when the database answers; `StoreUnavailable` is 503 (api/errors.py).",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "..."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ArticleError": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "message"
+        ],
+        "title": "ArticleError"
+      },
+      "ArticleResource": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ArticleStatus"
+          },
+          "k": {
+            "type": "integer",
+            "title": "K"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Attempts"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Totals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claims": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ClaimOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claims"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "k",
+          "attempts",
+          "created_at",
+          "updated_at",
+          "next_attempt_at",
+          "error",
+          "body",
+          "extraction",
+          "totals",
+          "claims",
+          "report"
+        ],
+        "title": "ArticleResource",
+        "description": "What `GET /articles/{id}` returns. `claims`, `extraction`, and `totals` are null until extracted."
+      },
+      "ArticleStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "extracting",
+          "verifying",
+          "synthesising",
+          "done",
+          "failed"
+        ]
+      },
+      "ClaimOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "idx": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Idx"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "span_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Start"
+          },
+          "span_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span End"
+          },
+          "span_match": {
+            "$ref": "#/components/schemas/SpanMethod"
+          },
+          "span_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Score"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ClaimState"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agreement": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreement"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfidenceLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "justification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Justification"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerdictCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "votes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/VoteOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Votes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "idx",
+          "text",
+          "quote",
+          "span_start",
+          "span_end",
+          "span_match",
+          "span_score",
+          "status",
+          "verdict",
+          "agreement",
+          "confidence",
+          "justification",
+          "counts",
+          "votes"
+        ],
+        "title": "ClaimOut"
+      },
+      "ClaimState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "verified",
+          "failed"
+        ]
+      },
+      "ConfidenceLabel": {
+        "type": "string",
+        "enum": [
+          "high",
+          "medium",
+          "low"
+        ]
+      },
+      "ExtractionFlag": {
+        "type": "string",
+        "enum": [
+          "no_claims",
+          "many_claims"
+        ]
+      },
+      "ExtractionInfo": {
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/ExtractionFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "duplicates_dropped": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Duplicates Dropped"
+          },
+          "invalid_dropped": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Invalid Dropped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "flags",
+          "duplicates_dropped",
+          "invalid_dropped"
+        ],
+        "title": "ExtractionInfo"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "max_article_chars": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Max Article Chars"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "max_article_chars"
+        ],
+        "title": "Health"
+      },
+      "ReportOut": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "commentary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentary"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ReportSource"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/VerdictCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "commentary",
+          "source",
+          "totals"
+        ],
+        "title": "ReportOut"
+      },
+      "ReportSource": {
+        "type": "string",
+        "enum": [
+          "llm",
+          "template"
+        ]
+      },
+      "SpanMethod": {
+        "type": "string",
+        "enum": [
+          "exact",
+          "normalized",
+          "fuzzy",
+          "none"
+        ]
+      },
+      "SubmitRequest": {
+        "properties": {
+          "body": {
+            "type": "string",
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "title": "SubmitRequest",
+        "description": "`POST /articles` body: the article text. It is canonicalised before it is stored."
+      },
+      "SubmittedArticle": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ArticleStatus"
+          },
+          "k": {
+            "type": "integer",
+            "title": "K"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Attempts"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Totals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claims": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ClaimOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claims"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "k",
+          "attempts",
+          "created_at",
+          "updated_at",
+          "next_attempt_at",
+          "error",
+          "body",
+          "extraction",
+          "totals",
+          "claims",
+          "report",
+          "created"
+        ],
+        "title": "SubmittedArticle",
+        "description": "What `POST /articles` returns: the article as stored, and whether this call created it."
+      },
+      "Totals": {
+        "properties": {
+          "supported": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Supported"
+          },
+          "refuted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Refuted"
+          },
+          "unverifiable": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unverifiable"
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Failed"
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Pending"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supported",
+          "refuted",
+          "unverifiable",
+          "failed",
+          "pending"
+        ],
+        "title": "Totals",
+        "description": "Claim counts by outcome; `pending` claims have no tally yet."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Verdict": {
+        "type": "string",
+        "enum": [
+          "supported",
+          "refuted",
+          "unverifiable"
+        ]
+      },
+      "VerdictCounts": {
+        "properties": {
+          "supported": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Supported",
+            "default": 0
+          },
+          "refuted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Refuted",
+            "default": 0
+          },
+          "unverifiable": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unverifiable",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Failed",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "VerdictCounts",
+        "description": "Vote counts on a claim, or claim counts by outcome on a result."
+      },
+      "VoteOut": {
+        "properties": {
+          "sample_idx": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Sample Idx"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VoteStatus"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "self_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Self Confidence"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Type"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "prompt_id": {
+            "type": "string",
+            "title": "Prompt Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sample_idx",
+          "status",
+          "verdict",
+          "self_confidence",
+          "reasoning",
+          "error_type",
+          "model",
+          "prompt_id"
+        ],
+        "title": "VoteOut"
+      },
+      "VoteStatus": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "failed"
+        ]
+      },
+      "EndEvent": {
+        "description": "`event: end`: the stream is over and the article is final. It carries no `id`.",
+        "properties": {
+          "status": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "EndEvent",
+        "type": "object"
+      },
+      "ExtractionEvent": {
+        "description": "`event: extraction`: the extraction and every claim, all `pending`.",
+        "properties": {
+          "extraction": {
+            "$ref": "#/components/schemas/ExtractionInfo"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/ClaimOut"
+            },
+            "title": "Claims",
+            "type": "array"
+          }
+        },
+        "required": [
+          "extraction",
+          "claims"
+        ],
+        "title": "ExtractionEvent",
+        "type": "object"
+      },
+      "StatusEvent": {
+        "description": "`event: status`: the article's status after a change, with the same rules as `ArticleResource`.",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ArticleStatus"
+          },
+          "attempts": {
+            "minimum": 0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "attempts",
+          "next_attempt_at",
+          "error"
+        ],
+        "title": "StatusEvent",
+        "type": "object"
+      }
+    }
+  }
+}

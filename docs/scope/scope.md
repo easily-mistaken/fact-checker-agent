@@ -26,7 +26,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 13 | Fault injection suite | Release 4 | done |
 | 14 | Design system & UI foundation | Release 5 | done |
 | 15 | Live verdict stream | Release 5 | done |
-| 16 | Fact check results page | Release 5 | planned |
+| 16 | Fact check results page | Release 5 | done |
 
 ## Foundations
 
@@ -231,10 +231,18 @@ spec [0014](../specs/0014-live-verdict-stream/index.md) · code in [src/factchec
 - [x] Verify it: `/check verify live verdict stream`
 - [x] Test it: `/test live verdict stream`
 
-### 16. Fact check results page · needs a decision
+### 16. Fact check results page · done
 Paste an article, watch it get checked, and read the result: claim spans highlighted in the article by verdict colour, a claim list with votes and justifications, and the summary.
 **Done when:** you can submit an article, see verdicts arrive live, click a highlight to see its claim, and the page handles processing, failed, and `span=null` claims.
-- [ ] Design it (spec): `/architect fact check results page`
+spec [0015](../specs/0015-fact-check-results-page/index.md) · code in [web/src/](../../web/src/), [src/factcheck/api/app.py](../../src/factcheck/api/app.py)
+- [x] Design it (spec): `/architect fact check results page`
+- [x] Build it: `/develop fact check results page`
+  - [x] Paste and watch it live: the `/health` limit, the OpenAPI event schemas and `factcheck openapi`, generated types, `foldEvent`, the stream hook, the home page, and `/check/:id` (AC-1 to AC-6, AC-8, AC-10 to AC-12, AC-20)
+  - [x] Every state: submit errors, the duplicate note, not found and store down, retry waits, extraction flags, failed and retry, unplaced claims, vote details, click to claim, live draw in (AC-7 to AC-9, AC-15 to AC-21)
+  - [x] A bad connection: reopen delays and the polling fallback (AC-13, AC-14)
+  - [x] Accessible and proven: announcements, titles, `/design` and `design.md` updates, the Vitest suite, and the Playwright "Done when" test (AC-22 to AC-26)
+- [x] Verify it: `/check verify fact check results page`
+- [x] Test it: `/test fact check results page`
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.
@@ -249,9 +257,10 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Long articles**: chunked extraction with coreference across chunks, for input over `extract.max_article_chars` · needs a decision · from spec 0002
 - **Judge check set**: about 6 hand checked match maps (both `compound` items included) and a mode that scores `judge@vN` against them, so the judge's own error rate is known · from spec 0006
 - **Eval refinements**: `evals run --repeat N` (mean, min/max) once baselines show run to run noise; a span agreement metric (extracted span vs gold span); `evals prune --keep N` for old run records · from spec 0006
-- **API auth, CORS, and rate limiting**: needed before the Release 5 UI or any exposure beyond localhost; the API ships with none, bound to 127.0.0.1 · needs a decision · from spec 0010
+- **API auth, CORS, and rate limiting**: needed before any exposure beyond localhost; the API ships with none, bound to 127.0.0.1. The results page (spec 0015) stays localhost only and makes submitting one click away, so this matters more now · needs a decision · from spec 0010
+- **Recent checks list**: a list of past fact checks on the home page; there is no list endpoint today · needs a decision · from spec 0015
 - **Pushed stream wake up**: `LISTEN/NOTIFY` (one listener per API process) in place of the 0.5 s poll, if measured poll load or latency ever matters · needs a decision · from spec 0014
-- **Per vote stream events**: a vote tally filling one vote at a time; left out on purpose, revisit with #16 · needs a decision · from spec 0014
+- **Per vote stream events**: a vote tally filling one vote at a time; left out on purpose, and spec 0015 keeps them out · needs a decision · from spec 0014
 - **Shared LLM rate limiter across workers**: limits are each process's share today (set by hand as the key's limit divided by workers); a Postgres backed shared window only if measured 429 rates show the share wastes too much · needs a decision · from spec 0011
 
 ## Legend

@@ -15,6 +15,12 @@ export interface Vote {
   sampleIdx: number;
   status: VoteStatus;
   verdict: Verdict | null;
+  /** The detail a claim card's vote list shows (spec 0015, AC-4, AC-20); optional, so samples can leave it out. */
+  selfConfidence?: number | null;
+  reasoning?: string | null;
+  errorType?: string | null;
+  model?: string;
+  promptId?: string;
 }
 
 export const VERDICTS: readonly Verdict[] = ["supported", "refuted", "unverifiable"];
@@ -94,7 +100,7 @@ export function tallyName(votes: readonly Vote[] | null, verdict: Verdict | null
 
 /**
  * A claim as the components take it: the API's `ClaimOut` (spec 0010) in camel case, only the fields
- * the page shows. Feature 16 maps real responses onto it.
+ * the page shows. `toClaimView` in `lib/api.ts` maps a real response onto it (spec 0015).
  */
 export interface ClaimView {
   id: string;

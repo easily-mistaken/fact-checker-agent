@@ -159,11 +159,11 @@ async def test_an_extraction_with_no_claims_shows_an_empty_list(
     assert data["extraction"]["flags"] == ["no_claims"]
 
 
-async def test_health_is_200_when_the_database_answers(client: httpx.AsyncClient) -> None:
-    # covers: AC-13, AC-3
+async def test_health_is_200_when_the_database_answers(client: httpx.AsyncClient, settings: Settings) -> None:
+    # covers: AC-13, AC-3; spec 0015 AC-1 added the article limit
     response = await client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "max_article_chars": settings.extract.max_article_chars}
 
 
 async def test_a_body_over_the_cap_is_413(client: httpx.AsyncClient, settings: Settings) -> None:

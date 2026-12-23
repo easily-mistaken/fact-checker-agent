@@ -1,8 +1,24 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ARTICLE_ID, DONE, FAILED, FAILED_ID } from "../e2e/fixtures";
 import { App } from "./App";
+import { FakeEventSource } from "./test/fakeEventSource";
+import { json, mockFetch } from "./test/fetchMock";
+
+beforeEach(() => {
+  vi.stubGlobal("EventSource", FakeEventSource);
+  mockFetch({
+    "GET /health": json(200, { status: "ok", max_article_chars: 50_000 }),
+    [`GET /articles/${ARTICLE_ID}`]: json(200, DONE),
+    [`GET /articles/${FAILED_ID}`]: json(200, FAILED),
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function renderAt(path: string) {
   window.history.pushState({}, "", path);
@@ -24,6 +40,12 @@ describe("routes", () => {
   it("shows the design page at /design (AC-12)", () => {
     renderAt("/design");
     expect(screen.getByRole("heading", { level: 1, name: "The editor's proof" })).toBeInTheDocument();
+  });
+
+  it("shows the result page at /check/:id", async () => {
+    renderAt(`/check/${ARTICLE_ID}`);
+    expect(await screen.findByRole("region", { name: "The article" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Fact check" })).toBeInTheDocument();
   });
 
   it.each(["/nowhere", "/design/extra", "/results/abc"])("shows the not found page at %s", (path) => {
@@ -100,6 +122,12 @@ function wordsRunTogether(root: HTMLElement): string[] {
 describe("words a screen reader reads (AC-8)", () => {
   it.each(["/", "/design", "/nowhere"])("never run together at %s", (path) => {
     const { container } = renderAt(path);
+    expect(wordsRunTogether(container)).toEqual([]);
+  });
+
+  it.each([`/check/${ARTICLE_ID}`, `/check/${FAILED_ID}`])("never run together at %s", async (path) => {
+    const { container } = renderAt(path);
+    await screen.findByRole("region", { name: "The article" });
     expect(wordsRunTogether(container)).toEqual([]);
   });
 
