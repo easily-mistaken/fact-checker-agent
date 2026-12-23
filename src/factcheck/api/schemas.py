@@ -11,7 +11,7 @@ The event stream (spec 0014) reuses these shapes: a `claim` event is a `ClaimOut
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, NonNegativeInt
+from pydantic import BaseModel, NonNegativeInt, PositiveInt
 
 from factcheck.models import (
     ArticleEvent,
@@ -133,6 +133,8 @@ class SubmittedArticle(ArticleResource):
 
 class Health(BaseModel):
     status: Literal["ok"]
+    max_article_chars: PositiveInt
+    """The longest article `POST /articles` accepts, in characters (spec 0015, AC-1)."""
 
 
 class StatusEvent(BaseModel):

@@ -17,7 +17,9 @@ from typing import Annotated, Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.openapi.utils import get_openapi
 from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic.json_schema import models_json_schema
 
 from factcheck.api.errors import RETRY_AFTER_S, install_error_handlers
 from factcheck.api.limits import BodyLimitMiddleware
@@ -25,7 +27,9 @@ from factcheck.api.logs import RequestLogMiddleware
 from factcheck.api.schemas import (
     ArticleResource,
     EndEvent,
+    ExtractionEvent,
     Health,
+    StatusEvent,
     SubmitRequest,
     SubmittedArticle,
     article_resource,
@@ -273,6 +277,10 @@ async def stream_events(
     an event the article has; then `status`, `extraction`, `claim`, and `report` events with `id` set to
     their seq; then `end` on `done` or `failed`. A close with no `end` (lifetime, outage, shutdown) is
     meant to be resumed with `Last-Event-ID`.
+
+    Each `event:` carries one schema as its `data`: `snapshot` an `ArticleResource`, `status` a
+    `StatusEvent`, `extraction` an `ExtractionEvent`, `claim` a `ClaimOut`, `report` a `ReportOut`, and
+    `end` an `EndEvent`.
     """
     api = settings.api
     stop = _streams(request).stop
@@ -336,10 +344,10 @@ async def stream_events(
 
 
 @router.get("/health", responses={503: _ERROR})
-async def health(store: StoreDep) -> Health:
-    """200 when the database answers; `StoreUnavailable` becomes 503 with `Retry-After` (api/errors.py)."""
+async def health(store: StoreDep, settings: SettingsDep) -> Health:
+    """200 with the article size limit when the database answers; `StoreUnavailable` is 503 (api/errors.py)."""
     await store.ping()
-    return Health(status="ok")
+    return Health(status="ok", max_article_chars=settings.extract.max_article_chars)
 
 
 @dataclass
@@ -367,6 +375,30 @@ def stop_streams(app: FastAPI) -> None:
         streams.loop.call_soon_threadsafe(streams.stop.set)
 
 
+TITLE = "factcheck"
+SUMMARY = "Fact check articles with LLM voting (spec 0010)."
+OPENAPI_VERSION = "0.1.0"
+"""FastAPI's default `version`, kept so the document only gains the stream schemas (spec 0015, AC-2)."""
+STREAM_SCHEMAS = (StatusEvent, ExtractionEvent, EndEvent)
+"""The stream payloads no route returns, so FastAPI would leave them out of the document."""
+
+
+def openapi_document() -> dict[str, Any]:
+    """The API's OpenAPI document, plus the stream's event schemas, which the frontend's types come from.
+
+    `factcheck openapi` prints it and `create_app` serves it, so `web/openapi.json` and `/openapi.json`
+    always agree (spec 0015, AC-2, AC-3).
+    """
+    document = get_openapi(title=TITLE, version=OPENAPI_VERSION, summary=SUMMARY, routes=router.routes)
+    _, defs = models_json_schema(
+        [(model, "serialization") for model in STREAM_SCHEMAS], ref_template="#/components/schemas/{model}"
+    )
+    schemas: dict[str, Any] = document.setdefault("components", {}).setdefault("schemas", {})
+    for name, schema in cast(dict[str, Any], defs.get("$defs", {})).items():
+        schemas.setdefault(name, schema)
+    return document
+
+
 def create_app(*, store: Store, settings: Settings) -> FastAPI:
     """Build the API over `store`. Its lifespan logs `api.started` and closes the store at shutdown."""
 
@@ -379,11 +411,15 @@ def create_app(*, store: Store, settings: Settings) -> FastAPI:
         finally:
             await store.aclose()
 
-    app = FastAPI(
-        title="factcheck",
-        summary="Fact check articles with LLM voting (spec 0010).",
-        lifespan=lifespan,
-    )
+    app = FastAPI(title=TITLE, summary=SUMMARY, version=OPENAPI_VERSION, lifespan=lifespan)
+    cached: dict[str, Any] = {}
+
+    def openapi() -> dict[str, Any]:
+        if not cached:
+            cached.update(openapi_document())
+        return cached
+
+    app.openapi = openapi
     app.state.store = store
     app.state.settings = settings
     app.state.streams = StreamState(stop=asyncio.Event())
