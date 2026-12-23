@@ -120,7 +120,7 @@ The spacing scale lines up with Tailwind's 4px steps: `--space-1` to `--space-8`
 | `--focus-offset` | `4px` | the gap outside the focus ring |
 | `--target-min` | `44px` | the smallest touch target |
 | `--measure` | `68ch` | the article column |
-| `--margin-column` | `300px` | the margin note column |
+| `--margin-column` | `360px` | the margin note column (wide enough for a folded note on one line) |
 
 Rough.js runs at the balanced strength: roughness `1.2`, bowing `1` (constants in `RoughShape.tsx`).
 
@@ -163,7 +163,7 @@ All in `web/src/components/`, one file each, typed props, no data fetching. The 
 | `RoughShape` | box, check, cross, question, tally, line; pencil or ink; dashed; any tone token |
 | `VoteTally` | unanimous (ink), split (pencil), with failed votes (dashed), every vote failed, pending (no strokes) |
 | `VerdictLabel` | supported, refuted, unverifiable, pending, failed; with the claim number |
-| `MarginNote` | sign, label, tally, confidence word (when set), handwritten note; pending says "checking…", failed says "couldn't check this one" |
+| `MarginNote` | sign, label, tally, confidence word (when set), handwritten note; pending says "checking…", failed says "couldn't check this one". In the proof it is folded (`foldable`): a one line `<details>` summary (sign, label, tally) that starts open only for refuted, unverifiable, and failed |
 | `Button` | primary, secondary, disabled, focused |
 | `PasteBox` | empty, with text, over the limit (red count, by how much, submit disabled), sending (`submitting`: submit disabled, reads "Sending…") |
 | `StatusLine` | queued, extracting, verifying, synthesising ("checking…", with "N of M claims done" when both are known), done ("checked"), failed ("could not finish"); queued after a snag (`retry`: "Hit a snag, trying again at <time> (attempt N)", or "… trying again now …"); not a live region (`announce={false}`, for a page that announces progress itself) |

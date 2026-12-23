@@ -78,10 +78,10 @@ export function ProofLayout({
                 })}
               </p>
             </div>
-            <div className="proof-notes flex flex-col gap-5">
+            <div className="proof-notes flex flex-col gap-1">
               {paragraph.claimIds.flatMap((id) => {
                 const claim = byId.get(id);
-                return claim === undefined ? [] : [<MarginNote key={id} claim={claim} />];
+                return claim === undefined ? [] : [<MarginNote key={id} claim={claim} foldable />];
               })}
             </div>
           </Fragment>

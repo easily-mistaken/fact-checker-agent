@@ -65,7 +65,7 @@
 
   /* Layout */
   --measure: 68ch;
-  --margin-column: 300px;
+  --margin-column: 360px;
 }
 
 @media (prefers-color-scheme: dark) {

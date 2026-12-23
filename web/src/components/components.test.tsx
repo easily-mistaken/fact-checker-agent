@@ -195,6 +195,20 @@ describe("labels, notes, and cards (AC-7)", () => {
     expect(screen.getByText("couldn't check this one")).toBeInTheDocument();
   });
 
+  it("folds the note under a one line summary, open only for verdicts that need reading", async () => {
+    const { container, rerender } = render(<MarginNote claim={claim()} foldable />);
+    const details = container.querySelector("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details.querySelector("summary") as HTMLElement).getByText("supported · claim 2")).toBeVisible();
+    await userEvent.click(screen.getByText("supported · claim 2"));
+    expect(details.open).toBe(true);
+    expect(screen.getByText("Matches the census.")).toBeVisible();
+    for (const verdict of ["refuted", "unverifiable"] as const) {
+      rerender(<MarginNote claim={claim({ id: verdict, verdict })} foldable />);
+      expect((container.querySelector("details") as HTMLDetailsElement).open).toBe(true);
+    }
+  });
+
   it("gives a claim card its anchor, its text, and a link back to the mark", () => {
     render(<ClaimCard claim={claim()} />);
     const card = screen.getByRole("article");
