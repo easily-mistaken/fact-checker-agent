@@ -1,7 +1,7 @@
 # 0014. Live verdict stream: an append only event log read over SSE
 
 **Date**: 2026-12-23
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 

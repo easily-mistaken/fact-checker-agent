@@ -8,6 +8,7 @@ import asyncio
 import time
 from collections.abc import Iterator, Sequence
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -550,3 +551,112 @@ async def test_a_broken_stream_before_any_disconnect_is_raised() -> None:
 async def test_any_other_error_after_the_client_left_is_raised() -> None:
     with pytest.raises(BaseExceptionGroup):
         await _call(broken_app(disconnect_first=True, error=RuntimeError("a bug")))
+
+
+def test_a_non_http_scope_passes_through_untouched() -> None:
+    async def lifespan_app(scope: Scope, receive: Receive, send: Send) -> None:
+        raise BaseExceptionGroup("startup failed", [anyio.BrokenResourceError()])
+
+    async def receive() -> Message:
+        return {"type": "lifespan.startup"}
+
+    async def send(message: Message) -> None:
+        return None
+
+    with pytest.raises(BaseExceptionGroup):
+        asyncio.run(ClientGoneMiddleware(lifespan_app)({"type": "lifespan"}, receive, send))
+
+
+# Which close wins when several are due in one tick (AC-14)
+
+
+class StopsDuringPoll(EventStore):
+    """Sets the app's stop event inside `events_after`, after an optional wait, then answers."""
+
+    app: FastAPI | None = None
+    wait_s = 0.0
+
+    async def events_after(self, article_id: str, after_seq: int, *, limit: int) -> list[ArticleEvent]:
+        if self.wait_s:
+            await asyncio.sleep(self.wait_s)
+        assert self.app is not None
+        stop_streams(self.app)
+        return [e for e in self.events if e.seq > after_seq][:limit]
+
+
+async def test_end_wins_over_a_stop_that_lands_in_the_same_tick(logs: list[EventDict]) -> None:
+    # covers: AC-14 (end, then the stop event, then the lifetime cap)
+    store = StopsDuringPoll(article("done", event_seq=9), done_result(), full_log())
+    app = app_for(store)
+    store.app = app
+    messages = await (await open_stream(app, PATH)).rest()
+    assert kinds(messages) == ["snapshot", "end"]
+    assert lines(logs, "api.stream_closed")[0]["reason"] == "end"
+
+
+async def test_the_stop_wins_over_a_lifetime_cap_due_in_the_same_tick(logs: list[EventDict]) -> None:
+    # covers: AC-14 (the poll outlives the 0.02 s lifetime and sets the stop: shutdown, not lifetime)
+    store = StopsDuringPoll(article("verifying"), result(article("verifying")))
+    store.wait_s = 0.05
+    app = app_for(store, stream_poll_s=0.01, stream_max_s=0.02)
+    store.app = app
+    messages = await (await open_stream(app, PATH)).rest()
+    assert kinds(messages) == ["snapshot"]
+    assert lines(logs, "api.stream_closed")[0]["reason"] == "shutdown"
+
+
+# The outage timer (AC-16)
+
+
+class Flaky(EventStore):
+    """Follows a script of poll outcomes ("fail" raises, "ok" answers nothing new), then serves its events."""
+
+    def __init__(self, script: Sequence[str], *args: Any) -> None:
+        super().__init__(*args)
+        self.script = list(script)
+
+    async def events_after(self, article_id: str, after_seq: int, *, limit: int) -> list[ArticleEvent]:
+        if self.script:
+            if self.script.pop(0) == "fail":
+                raise StoreUnavailable("blip")
+            return []
+        return await super().events_after(article_id, after_seq, limit=limit)
+
+
+async def test_a_successful_poll_resets_the_outage_timer(logs: list[EventDict]) -> None:
+    # covers: AC-16 (four bursts of failures add up past stream_outage_s, but none lasts that long alone)
+    script = (["fail"] * 4 + ["ok"]) * 4
+    store = Flaky(script, article("verifying", event_seq=0), result(article("verifying", event_seq=0)), full_log())
+    app = app_for(store, stream_poll_s=0.02, stream_outage_s=0.2)
+    messages = await (await open_stream(app, PATH)).rest()
+    assert messages[-1].event == "end"
+    assert [m.id for m in messages[1:-1]] == [str(n) for n in range(1, 10)]
+    assert len(lines(logs, "api.stream_store_error")) == 16
+    assert lines(logs, "api.stream_closed")[0]["reason"] == "end"
+
+
+# The settings reach the app from the environment and are documented (AC-2)
+
+STREAM_SETTINGS = {
+    "STREAM_POLL_S": "stream_poll_s",
+    "STREAM_MAX_S": "stream_max_s",
+    "STREAM_OUTAGE_S": "stream_outage_s",
+    "MAX_STREAMS": "max_streams",
+}
+
+
+def test_the_stream_settings_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for env, value in zip(STREAM_SETTINGS, ("0.25", "120", "15", "7"), strict=True):
+        monkeypatch.setenv(f"FACTCHECK_API__{env}", value)
+    api = Settings(_env_file=None).api  # pyright: ignore[reportCallIssue] (a real init argument)
+    assert (api.stream_poll_s, api.stream_max_s, api.stream_outage_s, api.max_streams) == (0.25, 120, 15, 7)
+
+
+@pytest.mark.parametrize("env", sorted(STREAM_SETTINGS))
+def test_env_example_lists_each_stream_setting_commented_with_its_default(env: str) -> None:
+    lines_ = Path(".env.example").read_text().splitlines()
+    (i,) = [n for n, line in enumerate(lines_) if line.startswith(f"# FACTCHECK_API__{env}=")]
+    shown = lines_[i].split("=", 1)[1]
+    assert float(shown) == getattr(ApiConfig(), STREAM_SETTINGS[env])
+    assert lines_[i - 1].startswith("# "), "a one line comment above it"
+    assert "=" not in lines_[i - 1], "the line above is a comment, not another setting"

@@ -25,7 +25,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 12 | Rate limit & retry policy | Release 4 | done |
 | 13 | Fault injection suite | Release 4 | done |
 | 14 | Design system & UI foundation | Release 5 | done |
-| 15 | Live verdict stream | Release 5 | in-progress |
+| 15 | Live verdict stream | Release 5 | done |
 | 16 | Fact check results page | Release 5 | planned |
 
 ## Foundations
@@ -218,7 +218,7 @@ spec [0013](../specs/0013-design-system-ui-foundation/index.md) · code in [web/
 - [x] Verify it: `/check verify design system & UI foundation`
 - [x] Test it: `/test design system & UI foundation`
 
-### 15. Live verdict stream · in-progress
+### 15. Live verdict stream · done
 `GET /articles/{id}/events` streams status changes and each claim verdict as it lands, so the UI updates live instead of polling.
 **Done when:** a client sees every status change and verdict in order, and a reconnecting client catches up without missing or duplicating events.
 spec [0014](../specs/0014-live-verdict-stream/index.md) · code in [src/factcheck/api/app.py](../../src/factcheck/api/app.py), [src/factcheck/db/store.py](../../src/factcheck/db/store.py)
@@ -228,8 +228,8 @@ spec [0014](../specs/0014-live-verdict-stream/index.md) · code in [src/factchec
   - [x] The stream: `GET /articles/{id}/events` with snapshot, deltas, `Last-Event-ID` resume, and `end`, plus the "Done when" test (AC-2, AC-11 to AC-14, AC-20)
   - [x] Bounds: stream slot cap, lifetime and outage closes, the SIGTERM stop event, `api.stream_*` logs (AC-1, AC-15 to AC-19)
   - [x] Proof under faults: event log checks in the chaos oracle, plus two self tests (AC-21)
-- [ ] Verify it: `/check verify live verdict stream`
-- [ ] Test it: `/test live verdict stream`
+- [x] Verify it: `/check verify live verdict stream`
+- [x] Test it: `/test live verdict stream`
 
 ### 16. Fact check results page · needs a decision
 Paste an article, watch it get checked, and read the result: claim spans highlighted in the article by verdict colour, a claim list with votes and justifications, and the summary.
