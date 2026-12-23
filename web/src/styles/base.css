@@ -69,12 +69,38 @@
   display: none;
 }
 
+/* A folded margin note: the summary's own marker is hidden for the drawn ▸, which turns when open. */
+.margin-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.margin-fold[open] > summary .fold-mark {
+  rotate: 90deg;
+}
+
+/* The note of the claim a "Show in the article" link points at. */
+.margin-fold[data-selected] {
+  box-shadow: 0 0 0 var(--stroke-ink) var(--stamp-ink);
+  border-radius: var(--corner-sm);
+  padding-inline: var(--space-2);
+}
+
 @media (min-width: 1024px) {
   .proof-grid {
     grid-template-columns: minmax(0, var(--measure)) minmax(0, var(--margin-column));
     column-gap: var(--space-7);
     row-gap: var(--space-5);
     align-items: start;
+  }
+
+  /* The paragraph's grid cell spans its row, so a sticky paragraph never rides over the next one. */
+  .proof-cell {
+    align-self: stretch;
+  }
+
+  .proof-text[data-fits] {
+    position: sticky;
+    top: var(--space-5);
   }
 
   .proof-notes {

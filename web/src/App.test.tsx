@@ -4,8 +4,14 @@ import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARTICLE_ID, DONE, FAILED, FAILED_ID } from "../e2e/fixtures";
 import { App } from "./App";
+import { articleTitle } from "./lib/title";
+import { REPO_URL } from "./pages/PageShell";
+import { SAMPLE_BODY } from "./pages/sample";
 import { FakeEventSource } from "./test/fakeEventSource";
 import { json, mockFetch } from "./test/fetchMock";
+
+/** The heading a check of the sample shows: its name, read from its text. */
+const SAMPLE_NAME = articleTitle(SAMPLE_BODY) ?? "";
 
 beforeEach(() => {
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -45,7 +51,9 @@ describe("routes", () => {
   it("shows the result page at /check/:id", async () => {
     renderAt(`/check/${ARTICLE_ID}`);
     expect(await screen.findByRole("region", { name: "The article" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Fact check" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: SAMPLE_NAME })).toBeInTheDocument();
+    expect(screen.getByText("Fact check", { selector: "p" })).toBeInTheDocument();
+    expect(SAMPLE_NAME).not.toBe("");
   });
 
   it.each(["/nowhere", "/design/extra", "/results/abc"])("shows the not found page at %s", (path) => {
@@ -71,6 +79,10 @@ describe("the page shell (AC-8)", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Check an article" })).toHaveAttribute("href", "/");
     expect(within(nav).getByRole("link", { name: "Design system" })).toHaveAttribute("href", "/design");
+    const star = within(nav).getByRole("link", { name: /^Star on GitHub\s*\(opens in a new tab\)$/ });
+    expect(star).toHaveAttribute("href", REPO_URL);
+    expect(star).toHaveAttribute("target", "_blank");
+    expect(star).toHaveAttribute("rel", "noreferrer");
   });
 
   it("takes you to another page without a reload", async () => {

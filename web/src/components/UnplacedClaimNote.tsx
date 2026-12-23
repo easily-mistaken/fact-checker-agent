@@ -5,7 +5,7 @@ import { VoteTally } from "./VoteTally";
 
 /**
  * A claim that has no mark in the text (spec 0013, AC-7): its words were not found (no span), or its span
- * overlaps a claim that starts earlier and keeps the mark. It says why, then shows the claim.
+ * is covered word for word by shorter claims, which keep the marks. It says why, then shows the claim.
  */
 
 export type UnplacedReason = "no-span" | "overlap";

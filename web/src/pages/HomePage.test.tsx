@@ -2,9 +2,14 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARTICLE_ID, BODY, MAX_ARTICLE_CHARS, resource, submitted } from "../../e2e/fixtures";
+import { articleTitle } from "../lib/title";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { json, mockFetch, pending } from "../test/fetchMock";
 import { axeViolations, renderAt } from "../test/pages";
+import { SAMPLE_BODY } from "./sample";
+
+/** The heading a check of the sample shows: its name, read from its text. */
+const SAMPLE_NAME = articleTitle(SAMPLE_BODY) ?? "";
 
 const HEALTHY = { "GET /health": json(200, { status: "ok", max_article_chars: MAX_ARTICLE_CHARS }) };
 
@@ -81,7 +86,7 @@ describe("submitting (AC-6, AC-7)", () => {
     expect(fetch.count("POST", "/articles")).toBe(1);
     expect(fetch.calls.find((c) => c.method === "POST")?.body).toBe(JSON.stringify({ body: "  Some article text.  " }));
     answer(new Response(JSON.stringify(submitted(resource("queued"), true)), { status: 202 }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Fact check" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: SAMPLE_NAME })).toBeInTheDocument();
     expect(window.location.pathname).toBe(`/check/${ARTICLE_ID}`);
     expect(fetch.count("GET", `/articles/${ARTICLE_ID}`)).toBe(0); // started from the submit response
   });

@@ -6,6 +6,7 @@ import type { ClaimView, Vote } from "../lib/verdict";
 import { Button } from "./Button";
 import { ClaimCard, voteLine } from "./ClaimCard";
 import { MarginNote } from "./MarginNote";
+import { foldRuns, MarginNoteGroup } from "./MarginNoteGroup";
 import { charCount, PasteBox } from "./PasteBox";
 import { ProofLayout } from "./ProofLayout";
 import { RoughShape, shapePaths } from "./RoughShape";
@@ -195,6 +196,56 @@ describe("labels, notes, and cards (AC-7)", () => {
     expect(screen.getByText("couldn't check this one")).toBeInTheDocument();
   });
 
+  it("folds the note under a one line summary, open only for verdicts that need reading", async () => {
+    const { container, rerender } = render(<MarginNote claim={claim()} foldable />);
+    const details = container.querySelector("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details.querySelector("summary") as HTMLElement).getByText("supported · claim 2")).toBeVisible();
+    await userEvent.click(screen.getByText("supported · claim 2"));
+    expect(details.open).toBe(true);
+    expect(screen.getByText("Matches the census.")).toBeVisible();
+    for (const verdict of ["refuted", "unverifiable"] as const) {
+      rerender(<MarginNote claim={claim({ id: verdict, verdict })} foldable />);
+      expect((container.querySelector("details") as HTMLDetailsElement).open).toBe(true);
+    }
+  });
+
+  it("keeps the label size beside the verdict colour on labels and buttons", () => {
+    render(
+      <>
+        <VerdictLabel state="refuted" claimNumber={7} />
+        <Button>Check it</Button>
+      </>,
+    );
+    expect(screen.getByText("refuted · claim 7")).toHaveClass("text-label", "text-refuted");
+    expect(screen.getByRole("button", { name: "Check it" })).toHaveClass("text-label", "text-stamp-ink");
+  });
+
+  it("folds runs of two or more supported notes, keeping reading order", () => {
+    const s1 = claim({ id: "s1" });
+    const s2 = claim({ id: "s2" });
+    const s3 = claim({ id: "s3" });
+    const r = claim({ id: "r", verdict: "refuted" });
+    const p = claim({ id: "p", status: "pending", verdict: null });
+    const slots = foldRuns([s1, s2, r, s3, p]);
+    expect(slots.map((x) => (x.kind === "note" ? x.claim.id : x.claims.map((c) => c.id)))).toEqual([
+      ["s1", "s2"],
+      "r",
+      "s3",
+      "p",
+    ]);
+    expect(foldRuns([])).toEqual([]);
+  });
+
+  it("shows a supported run as one folded line that opens to its notes", async () => {
+    const { container } = render(<MarginNoteGroup claims={[claim({ id: "a", idx: 2 }), claim({ id: "b", idx: 0 })]} />);
+    const group = container.querySelector("details") as HTMLDetailsElement;
+    expect(group.open).toBe(false);
+    await userEvent.click(screen.getByText("2 supported · claims 1, 3"));
+    expect(group.open).toBe(true);
+    expect(group.querySelectorAll(":scope > div > details")).toHaveLength(2);
+  });
+
   it("gives a claim card its anchor, its text, and a link back to the mark", () => {
     render(<ClaimCard claim={claim()} />);
     const card = screen.getByRole("article");
@@ -216,6 +267,19 @@ describe("labels, notes, and cards (AC-7)", () => {
     expect(screen.getByText("Not marked: couldn't find these words in the text.")).toBeInTheDocument();
     rerender(<UnplacedClaimNote claim={claim()} reason="overlap" />);
     expect(screen.getByText("Not marked: these words overlap a claim marked in the text.")).toBeInTheDocument();
+  });
+
+  it("turns the summary's counts into toggle buttons when it can filter", async () => {
+    const onFilter = vi.fn();
+    const summary = "Checked 5 claims: 3 supported, 2 refuted, 0 unverifiable. One date is wrong.";
+    render(<SummaryBox summary={summary} filter="refuted" onFilter={onFilter} />);
+    expect(screen.getByRole("region", { name: "Summary" })).toHaveTextContent(summary);
+    expect(screen.getByRole("button", { name: "3 supported" })).toHaveAttribute("aria-pressed", "false");
+    const refuted = screen.getByRole("button", { name: "2 refuted" });
+    expect(refuted).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "0 unverifiable" })).toBeNull();
+    await userEvent.click(refuted);
+    expect(onFilter).toHaveBeenCalledWith("refuted");
   });
 
   it("shows the summary under a heading", () => {
@@ -350,7 +414,8 @@ describe("ProofLayout (AC-7, AC-8, AC-19)", () => {
     const { container } = render(<ProofLayout body={body} claims={claims} />);
     const grid = container.querySelector(".proof-grid");
     const children = [...(grid?.children ?? [])].map((el) => el.className.split(" ")[0]);
-    expect(children).toEqual(["proof-text", "proof-notes", "proof-text", "proof-notes"]);
+    expect(children).toEqual(["proof-cell", "proof-notes", "proof-cell", "proof-notes"]);
+    expect(grid?.children[0]?.firstElementChild).toHaveClass("proof-text");
     expect(grid?.children[1]).toHaveTextContent("supported · claim 1");
     expect(grid?.children[3]).toHaveTextContent("refuted · claim 2");
     expect(screen.getByRole("region", { name: "Claims not marked in the text" })).toHaveTextContent(
@@ -363,6 +428,37 @@ describe("ProofLayout (AC-7, AC-8, AC-19)", () => {
     const link = screen.getByRole("link", { name: /^supported claim 1:\s?alpha$/ });
     expect(link).toHaveAttribute("href", "#claim-a");
     expect(link).toHaveAttribute("id", "mark-a");
+  });
+
+  it("splits a wide claim around a nested one, anchoring only its first piece", () => {
+    const text = "She was born in Warsaw in 1869.";
+    const nested = [
+      claim({ id: "wide", idx: 0, verdict: "refuted", spanStart: 0, spanEnd: text.indexOf(".") }),
+      claim({ id: "narrow", idx: 1, spanStart: 0, spanEnd: text.indexOf(" in 1869") }),
+    ];
+    render(<ProofLayout body={text} claims={nested} />);
+    expect(screen.getByRole("link", { name: /^supported claim 2:\s?She was born in Warsaw$/ })).toHaveAttribute(
+      "id",
+      "mark-narrow",
+    );
+    expect(screen.getByRole("link", { name: /^refuted claim 1:\s?in 1869$/ })).toHaveAttribute("id", "mark-wide");
+    expect(screen.queryByRole("region", { name: "Claims not marked in the text" })).toBeNull();
+  });
+
+  it("marks every piece of the selected claim and opens its note, even inside a group", () => {
+    const text = "In 1903 she shared the prize. Then more.";
+    const parts = [
+      claim({ id: "wide", idx: 0, spanStart: 0, spanEnd: text.indexOf(".") }),
+      claim({ id: "mid", idx: 1, spanStart: text.indexOf("she"), spanEnd: text.indexOf(" the prize") }),
+    ];
+    const { container } = render(<ProofLayout body={text} claims={parts} selectedId="wide" />);
+    const marks = [...container.querySelectorAll(".mark")];
+    expect(marks.map((m) => m.hasAttribute("data-selected"))).toEqual([true, false, true]);
+    const group = container.querySelector("details") as HTMLDetailsElement;
+    expect(group.open).toBe(true);
+    const note = container.querySelector("details[data-selected]") as HTMLDetailsElement;
+    expect(note.open).toBe(true);
+    expect(note).toHaveTextContent("supported · claim 1");
   });
 
   it("keeps the article text whole", () => {

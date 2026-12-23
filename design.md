@@ -120,7 +120,7 @@ The spacing scale lines up with Tailwind's 4px steps: `--space-1` to `--space-8`
 | `--focus-offset` | `4px` | the gap outside the focus ring |
 | `--target-min` | `44px` | the smallest touch target |
 | `--measure` | `68ch` | the article column |
-| `--margin-column` | `300px` | the margin note column |
+| `--margin-column` | `360px` | the margin note column (wide enough for a folded note on one line) |
 
 Rough.js runs at the balanced strength: roughness `1.2`, bowing `1` (constants in `RoughShape.tsx`).
 
@@ -151,7 +151,9 @@ Marks wrap a claim's span text in plain CSS (`web/src/styles/marks.css`). The te
 - A claim whose status is `verified` but whose verdict is null shows as `failed`.
 - Each mark carries a visually hidden label, such as "supported claim 2", that is read aloud but never copied with the text.
 - With an `href` a mark is an in page link to its claim card (`#claim-<id>`) and is focusable; without one it is a plain span.
-- When two spans overlap, the one that starts first keeps its mark; the other becomes an unplaced claim.
+- The claim list shows one category at a time, picked from buttons with counts (Supported, Refuted, Unverifiable always; Checking and Couldn't check while they have claims; All). A finished check opens on Refuted, else Unverifiable, else All; a running check shows All. Cards sit two to a row from the `wide` breakpoint. A summary count picks its category, and a mark's link opens the category holding its card.
+- "Show in the article" selects its claim: every piece of its mark gets a stamp ink box (`data-selected`, a box shadow so the focus ring stays the global rule's), and its margin note opens with the same box, opening a supported group around it if needed.
+- When spans overlap, each word goes to the shortest claim that covers it, so a claim nested in a wider one keeps its words and the wider claim marks the rest (in one or more pieces; only the first carries its anchor, the rest read "continued"). A claim left with no words of its own (the same span as a lower numbered claim) becomes an unplaced claim.
 
 ## Components
 
@@ -163,12 +165,13 @@ All in `web/src/components/`, one file each, typed props, no data fetching. The 
 | `RoughShape` | box, check, cross, question, tally, line; pencil or ink; dashed; any tone token |
 | `VoteTally` | unanimous (ink), split (pencil), with failed votes (dashed), every vote failed, pending (no strokes) |
 | `VerdictLabel` | supported, refuted, unverifiable, pending, failed; with the claim number |
-| `MarginNote` | sign, label, tally, confidence word (when set), handwritten note; pending says "checking…", failed says "couldn't check this one" |
+| `MarginNote` | sign, label, tally, confidence word (when set), handwritten note; pending says "checking…", failed says "couldn't check this one". In the proof it is folded (`foldable`): a one line `<details>` summary (sign, label, tally) that starts open only for refuted, unverifiable, and failed |
+| `MarginNoteGroup` | in the proof, a run of two or more supported notes side by side folds into one line, "4 supported · claims 1, 3, 5, 6", that opens to their folded notes (`foldRuns` picks the runs) |
 | `Button` | primary, secondary, disabled, focused |
 | `PasteBox` | empty, with text, over the limit (red count, by how much, submit disabled), sending (`submitting`: submit disabled, reads "Sending…") |
 | `StatusLine` | queued, extracting, verifying, synthesising ("checking…", with "N of M claims done" when both are known), done ("checked"), failed ("could not finish"); queued after a snag (`retry`: "Hit a snag, trying again at <time> (attempt N)", or "… trying again now …"); not a live region (`announce={false}`, for a page that announces progress itself) |
 | `ClaimCard` | each claim state; with a "show in the article" link, or without when the claim has no mark; once its votes are in, a native `<details>` "Show the K votes" listing each vote (verdict, self confidence, reasoning, model · prompt; a failed vote with its error type), left out with `showVotes={false}`; selected (`selected`: the box in `--stamp-ink` at ink weight, for the card the URL hash names); focusable by script (`tabIndex={-1}`) |
-| `UnplacedClaimNote` | no span; pushed out by an overlap |
+| `UnplacedClaimNote` | no span; every word covered by a shorter claim |
 | `SummaryBox` | the report summary |
 | `Stamp` | CHECKED; PARTLY CHECKED · N CLAIMS FAILED; COULD NOT FINISH; nothing before `done` or `failed` |
 | `ProofLayout` | paragraphs with their margin notes beside them from 1024px, stacked under them below; unplaced claims after the text; drawing in every mark (`animateIn`) or only the marks of the claim ids in `animateIds` (the verdicts that arrived live) |

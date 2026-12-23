@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../components/Button";
 import { ClaimCard } from "../components/ClaimCard";
 import { MarginNote } from "../components/MarginNote";
+import { MarginNoteGroup } from "../components/MarginNoteGroup";
 import { PasteBox } from "../components/PasteBox";
 import { ProofLayout } from "../components/ProofLayout";
 import { RoughShape, type ShapeKind } from "../components/RoughShape";
@@ -390,7 +391,7 @@ export function DesignPage() {
       <Section
         id="margin-note"
         title="MarginNote"
-        intro="The checker's note beside a paragraph: sign, label, tally, the confidence word when set, and a short handwritten note."
+        intro="The checker's note beside a paragraph: sign, label, tally, the confidence word when set, and a short handwritten note. In the proof each note folds to one line, and a run of supported notes folds into one group."
       >
         <div className="grid gap-8 wide:grid-cols-3">
           {[0, 2, 3, 4, 6].map((idx) => (
@@ -398,6 +399,15 @@ export function DesignPage() {
               <MarginNote claim={claim(idx)} />
             </State>
           ))}
+          <State title="Folded (in the proof)">
+            <div className="flex flex-col gap-1">
+              <MarginNote claim={claim(0)} foldable />
+              <MarginNote claim={claim(2)} foldable />
+            </div>
+          </State>
+          <State title="A run of supported notes, grouped">
+            <MarginNoteGroup claims={[claim(0), claim(1)]} />
+          </State>
         </div>
       </Section>
 
@@ -559,7 +569,7 @@ export function DesignPage() {
       <Section
         id="unplaced-claim-note"
         title="UnplacedClaimNote"
-        intro="A claim with no mark in the text: its words were not found, or its span overlaps a claim that starts earlier."
+        intro="A claim with no mark in the text: its words were not found, or every word of it belongs to a shorter claim."
       >
         <div className="grid gap-6 wide:grid-cols-2">
           <State title="No span">

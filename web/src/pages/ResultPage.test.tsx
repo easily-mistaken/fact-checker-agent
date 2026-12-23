@@ -15,10 +15,15 @@ import {
   submitted,
 } from "../../e2e/fixtures";
 import type { ArticleResource } from "../lib/api";
+import { articleTitle } from "../lib/title";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { json, mockFetch, pending } from "../test/fetchMock";
 import { axeViolations, renderAt } from "../test/pages";
 import { pageTitle } from "./ResultPage";
+import { SAMPLE_BODY } from "./sample";
+
+/** The heading a check of the sample shows: its name, read from its text. */
+const SAMPLE_NAME = articleTitle(SAMPLE_BODY) ?? "";
 
 const PATH = `/check/${ARTICLE_ID}`;
 const GET = `GET /articles/${ARTICLE_ID}`;
@@ -35,7 +40,16 @@ afterEach(() => {
 });
 
 function claimList() {
-  return screen.getByRole("region", { name: /^Claims \(/ });
+  return screen.getByRole("region", { name: /^(Supported |Refuted |Unverifiable )?claims \(/i });
+}
+
+function cardIds(): string[] {
+  return [...claimList().querySelectorAll("article")].map((c) => c.id);
+}
+
+function categoryButton(name: string): HTMLElement {
+  const group = screen.getByRole("group", { name: "Show claims by verdict" });
+  return within(group).getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
 }
 
 function proof() {
@@ -45,7 +59,7 @@ function proof() {
 async function showing(article: ArticleResource, path = PATH) {
   mockFetch({ [`GET /articles/${article.id}`]: json(200, article) });
   const view = renderAt(path === PATH && article.id !== ARTICLE_ID ? `/check/${article.id}` : path);
-  await screen.findByRole("heading", { level: 1, name: "Fact check" });
+  await screen.findByRole("heading", { level: 1 });
   await screen.findByRole("region", { name: "The article" });
   return view;
 }
@@ -106,14 +120,14 @@ describe("loading (AC-8)", () => {
   it("shows no duplicate note for a new article or on a direct visit", async () => {
     mockFetch({ [GET]: json(200, DONE) });
     renderAt(PATH, { submitted: submitted(resource("queued"), true) });
-    await screen.findByRole("heading", { level: 1, name: "Fact check" });
+    await screen.findByRole("heading", { level: 1, name: SAMPLE_NAME });
     expect(screen.queryByText(/Already checked/)).not.toBeInTheDocument();
   });
 
   it("ignores router state for another article", async () => {
     const fetch = mockFetch({ [GET]: json(200, DONE) });
     renderAt(PATH, { submitted: submitted(resource("queued", { id: FAILED_ID }), false) });
-    await screen.findByText("Fact check", { selector: "h1" });
+    await screen.findByText(SAMPLE_NAME, { selector: "h1" });
     await screen.findByRole("region", { name: /^Claims \(/ });
     expect(fetch.count("GET", `/articles/${ARTICLE_ID}`)).toBe(1);
     expect(screen.queryByText(/Already checked/)).not.toBeInTheDocument();
@@ -122,7 +136,7 @@ describe("loading (AC-8)", () => {
   it("keeps one stream open under StrictMode", async () => {
     mockFetch({});
     renderAt(PATH, { submitted: submitted(resource("queued"), true) }, true);
-    await screen.findByRole("heading", { level: 1, name: "Fact check" });
+    await screen.findByRole("heading", { level: 1, name: SAMPLE_NAME });
     expect(FakeEventSource.open()).toHaveLength(1);
   });
 });
@@ -167,11 +181,67 @@ describe("composition (AC-10)", () => {
   });
 });
 
+describe("summary counts filter the claim list", () => {
+  function countsReport(): ArticleResource {
+    const of = (verdict: string) => DONE_CLAIMS.filter((c) => c.verdict === verdict).length;
+    const summary = `Checked ${DONE_CLAIMS.length} claims: ${of("supported")} supported, ${of("refuted")} refuted, ${of("unverifiable")} unverifiable. Two figures do not hold up.`;
+    return { ...DONE, report: { ...REPORT, summary } };
+  }
+
+  it("picks the count's category, focuses the list, and shows all when pressed again", async () => {
+    await showing(countsReport());
+    const supported = DONE_CLAIMS.filter((c) => c.verdict === "supported");
+    const count = screen.getByRole("button", { name: `${supported.length} supported` });
+    await userEvent.click(count);
+    expect(within(claimList()).getByRole("heading", { level: 2 })).toHaveFocus();
+    expect(cardIds()).toEqual(supported.map((c) => `claim-${c.id}`));
+    expect(count).toHaveAttribute("aria-pressed", "true");
+    expect(categoryButton("Supported")).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(count);
+    expect(count).toHaveAttribute("aria-pressed", "false");
+    expect(categoryButton("All")).toHaveAttribute("aria-pressed", "true");
+    expect(cardIds()).toHaveLength(DONE_CLAIMS.length);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+});
+
+describe("the claim list by category", () => {
+  it("opens a finished check on its refuted claims, with a count on every category", async () => {
+    await showing(DONE);
+    const of = (verdict: string) => DONE_CLAIMS.filter((c) => c.verdict === verdict);
+    expect(categoryButton("Refuted")).toHaveAttribute("aria-pressed", "true");
+    expect(categoryButton("Refuted")).toHaveTextContent(`Refuted ${of("refuted").length}`);
+    expect(categoryButton("Supported")).toHaveTextContent(`Supported ${of("supported").length}`);
+    expect(categoryButton("Unverifiable")).toHaveTextContent(`Unverifiable ${of("unverifiable").length}`);
+    expect(categoryButton("All")).toHaveTextContent(`All ${DONE_CLAIMS.length}`);
+    expect(screen.queryByRole("button", { name: /^Checking/ })).toBeNull();
+    expect(cardIds()).toEqual(of("refuted").map((c) => `claim-${c.id}`));
+    await userEvent.click(categoryButton("Unverifiable"));
+    expect(cardIds()).toEqual(of("unverifiable").map((c) => `claim-${c.id}`));
+  });
+
+  it("shows every claim while the check runs, with a checking category while some are", async () => {
+    await showing(resource("verifying", { claims: MIXED_CLAIMS }));
+    expect(categoryButton("All")).toHaveAttribute("aria-pressed", "true");
+    expect(cardIds()).toHaveLength(MIXED_CLAIMS.length);
+    expect(categoryButton("Checking")).toBeInTheDocument();
+  });
+
+  it("opens the category of the card a mark links to, then focuses the card", async () => {
+    await showing(DONE);
+    const supported = DONE_CLAIMS.find((c) => c.verdict === "supported" && c.span_start !== null);
+    await userEvent.click(document.getElementById(`mark-${supported?.id}`) as HTMLElement);
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe(`claim-${supported?.id}`));
+    expect(categoryButton("Supported")).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
 describe("live data (AC-11, AC-12, AC-15)", () => {
   it("folds the stream into the page, draws in live marks only, and settles with a GET on end", async () => {
     const fetch = mockFetch({ [GET]: json(200, DONE) });
     renderAt(PATH, { submitted: submitted(resource("queued"), true) });
-    await screen.findByRole("heading", { level: 1, name: "Fact check" });
+    await screen.findByRole("heading", { level: 1, name: SAMPLE_NAME });
     emit("snapshot", resource("verifying", { claims: PENDING_CLAIMS }), 4);
     const card = document.getElementById(`claim-${DONE_CLAIMS[0]?.id}`);
     expect(screen.getByText("checking… 0 of 8 claims done")).toBeInTheDocument();
@@ -239,6 +309,7 @@ describe("every state (AC-16 to AC-19)", () => {
 
   it("lists an unplaced claim after the article and gives its card no link back", async () => {
     await showing(DONE);
+    await userEvent.click(categoryButton("All"));
     const unplaced = DONE_CLAIMS.find((c) => c.span_start === null);
     const card = document.getElementById(`claim-${unplaced?.id}`);
     expect(screen.getByRole("region", { name: "Claims not marked in the text" })).toHaveTextContent(
@@ -346,7 +417,13 @@ describe("claim cards and click to claim (AC-20, AC-21)", () => {
     expect(document.querySelectorAll("[data-selected]")).toHaveLength(1);
     await userEvent.click(within(card).getByRole("link", { name: /Show in the article/ }));
     await vi.waitFor(() => expect(document.activeElement).toBe(mark));
-    expect(document.querySelectorAll("[data-selected]")).toHaveLength(0);
+    // The claim now stands out in the proof: its mark, and its margin note opened.
+    expect(mark).toHaveAttribute("data-selected");
+    expect(card).not.toHaveAttribute("data-selected");
+    const note = document.querySelector("details[data-selected]") as HTMLDetailsElement;
+    expect(note.open).toBe(true);
+    expect(note).toHaveTextContent(`claim ${(DONE_CLAIMS[2]?.idx ?? 0) + 1}`);
+    expect(document.querySelectorAll("[data-selected]")).toHaveLength(2);
   });
 
   it("selects, scrolls to, and focuses the card a direct visit's hash names, once it renders", async () => {
@@ -354,8 +431,8 @@ describe("claim cards and click to claim (AC-20, AC-21)", () => {
     mockFetch({ [GET]: json(200, DONE) });
     renderAt(`${PATH}#claim-${id}`);
     await screen.findByRole("region", { name: /^Claims \(/ });
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe(`claim-${id}`));
     const card = document.getElementById(`claim-${id}`) as HTMLElement;
-    await vi.waitFor(() => expect(document.activeElement).toBe(card));
     expect(card).toHaveAttribute("data-selected");
     expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
   });
