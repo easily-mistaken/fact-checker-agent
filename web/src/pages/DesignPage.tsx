@@ -559,7 +559,7 @@ export function DesignPage() {
       <Section
         id="unplaced-claim-note"
         title="UnplacedClaimNote"
-        intro="A claim with no mark in the text: its words were not found, or its span overlaps a claim that starts earlier."
+        intro="A claim with no mark in the text: its words were not found, or every word of it belongs to a shorter claim."
       >
         <div className="grid gap-6 wide:grid-cols-2">
           <State title="No span">

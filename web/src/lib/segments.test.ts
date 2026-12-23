@@ -30,20 +30,55 @@ describe("segmentArticle", () => {
     expect(joinSegments(segments)).toBe(BODY);
   });
 
-  it("keeps the first of two overlapping spans and sends the other to unplaced", () => {
+  it("gives a nested claim its own words and the wider claim the rest", () => {
+    // covers: AC-19 (amended: the shortest covering span owns each character)
+    const body = "She was born in Warsaw in 1869 and moved to Paris.";
+    const wide = at(body, "wide", 0, "She was born in Warsaw in 1869");
+    const narrow = at(body, "narrow", 1, "She was born in Warsaw");
+    const segments = segmentArticle(body, [wide, narrow]);
+    const marked = segments.paragraphs[0]?.pieces.filter(isMarked) ?? [];
+    expect(marked).toEqual([
+      { claimId: "narrow", text: "She was born in Warsaw", first: true },
+      { claimId: "wide", text: "in 1869", first: true },
+    ]);
+    expect(segments.paragraphs[0]?.claimIds).toEqual(["narrow", "wide"]);
+    expect(segments.unplaced).toEqual([]);
+    expect(joinSegments(segments)).toBe(body);
+  });
+
+  it("splits a wide claim around a claim nested in its middle", () => {
+    // covers: AC-19
+    const body = "In 1903 she shared the prize with Pierre and Ernest Rutherford, the first woman.";
+    const wide = at(body, "wide", 0, "In 1903 she shared the prize with Pierre and Ernest Rutherford");
+    const mid = at(body, "mid", 1, "she shared the prize");
+    const segments = segmentArticle(body, [wide, mid]);
+    const marked = segments.paragraphs[0]?.pieces.filter(isMarked) ?? [];
+    expect(marked.map((p) => [p.claimId, p.text, p.first])).toEqual([
+      ["wide", "In 1903", true],
+      ["mid", "she shared the prize", true],
+      ["wide", "with Pierre and Ernest Rutherford", false],
+    ]);
+    expect(joinSegments(segments)).toBe(body);
+  });
+
+  it("gives crossing spans their own words, the overlap to the shorter one", () => {
     // covers: AC-19
     const first = at(BODY, "first", 3, "Gamma three");
-    const second = at(BODY, "second", 1, "three. Delta");
+    const second = at(BODY, "second", 1, "three. Delta four");
     const segments = segmentArticle(BODY, [second, first]);
-    expect(segments.paragraphs[1]?.claimIds).toEqual(["first"]);
-    expect(segments.unplaced).toEqual(["second"]);
+    const marked = segments.paragraphs[1]?.pieces.filter(isMarked) ?? [];
+    expect(marked.map((p) => [p.claimId, p.text])).toEqual([
+      ["first", "Gamma three"],
+      ["second", ". Delta four"],
+    ]);
+    expect(segments.unplaced).toEqual([]);
     expect(joinSegments(segments)).toBe(BODY);
   });
 
-  it("breaks a tie on the same start by the lower idx", () => {
+  it("sends a claim with the same span as a lower idx claim to unplaced", () => {
     // covers: AC-19
     const a = { id: "a", idx: 2, spanStart: 0, spanEnd: 5 };
-    const b = { id: "b", idx: 1, spanStart: 0, spanEnd: 9 };
+    const b = { id: "b", idx: 1, spanStart: 0, spanEnd: 5 };
     const segments = segmentArticle(BODY, [a, b]);
     expect(segments.paragraphs[0]?.claimIds).toEqual(["b"]);
     expect(segments.unplaced).toEqual(["a"]);
@@ -110,6 +145,9 @@ describe("segmentArticle", () => {
       expect(joinSegments(segments)).toBe(body);
       const placed = segments.paragraphs.flatMap((p) => p.claimIds);
       expect(new Set([...placed, ...segments.unplaced]).size).toBe(claims.length);
+      expect(placed.filter((id) => segments.unplaced.includes(id))).toEqual([]);
+      const firsts = segments.paragraphs.flatMap((p) => p.pieces.filter(isMarked).filter((m) => m.first));
+      expect(firsts.map((m) => m.claimId).sort()).toEqual([...placed].sort());
     }
   });
 });

@@ -77,6 +77,16 @@
     align-items: start;
   }
 
+  /* The paragraph's grid cell spans its row, so a sticky paragraph never rides over the next one. */
+  .proof-cell {
+    align-self: stretch;
+  }
+
+  .proof-text[data-fits] {
+    position: sticky;
+    top: var(--space-5);
+  }
+
   .proof-notes {
     padding-inline-start: var(--space-5);
     border-inline-start: 1px solid var(--rule);

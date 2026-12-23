@@ -20,7 +20,7 @@ import { type ClaimTotals, deriveTotals } from "../lib/fold";
 import { segmentArticle } from "../lib/segments";
 import { useArticleStream } from "../lib/useArticleStream";
 import { useHashTarget } from "../lib/useHashTarget";
-import { claimAnchor } from "../lib/verdict";
+import { claimAnchor, claimState, type Verdict } from "../lib/verdict";
 import type { CheckRouteState } from "./HomePage";
 import { NotFoundPage } from "./NotFoundPage";
 import { AlertLine, PageNote } from "./PageNote";
@@ -180,6 +180,22 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
   const unplaced = useMemo(() => new Set(segmentArticle(body, shown).unplaced), [body, shown]);
   const showList = shown.length > 0;
 
+  // A verdict picked from the summary's counts narrows the claim list, and moves you to it.
+  const [filter, setFilter] = useState<Verdict | null>(null);
+  const [jump, setJump] = useState(0);
+  const claimsHeading = useRef<HTMLHeadingElement>(null);
+  const listed = filter === null ? shown : shown.filter((c) => claimState(c.status, c.verdict) === filter);
+  const pickVerdict = useCallback((verdict: Verdict) => {
+    setFilter((current) => (current === verdict ? null : verdict));
+    setJump((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    if (jump > 0) {
+      claimsHeading.current?.focus();
+      claimsHeading.current?.scrollIntoView?.({ block: "start" });
+    }
+  }, [jump]);
+
   // The claims are known once extraction has listed them, or the article has ended without them.
   const target = useHashTarget(shown, claims !== null || status === "done" || status === "failed");
   const retryWait = useRetryWait(resource);
@@ -268,7 +284,9 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
         </section>
       )}
 
-      {status === "done" && report !== null && <SummaryBox summary={report.summary} />}
+      {status === "done" && report !== null && (
+        <SummaryBox summary={report.summary} filter={filter} onFilter={showList ? pickVerdict : undefined} />
+      )}
 
       <section aria-label="The article">
         <ProofLayout body={body} claims={shown} linkMarks={showList} animateIds={state.liveIds} />
@@ -276,11 +294,20 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
 
       {showList && (
         <section aria-labelledby="result-claims" className="flex flex-col gap-5">
-          <h2 id="result-claims" className="m-0 text-h2">
-            {`Claims (${shown.length})`}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h2 id="result-claims" ref={claimsHeading} tabIndex={-1} className="m-0 scroll-mt-6 text-h2">
+              {filter === null
+                ? `Claims (${shown.length})`
+                : `${filter[0]?.toUpperCase()}${filter.slice(1)} claims (${listed.length} of ${shown.length})`}
+            </h2>
+            {filter !== null && (
+              <Button variant="secondary" seedKey="claims-show-all" onClick={() => setFilter(null)}>
+                Show all claims
+              </Button>
+            )}
+          </div>
           <div className="flex flex-col gap-5">
-            {shown.map((claim) => (
+            {listed.map((claim) => (
               <ClaimCard
                 key={claim.id}
                 claim={claim}

@@ -151,7 +151,7 @@ Marks wrap a claim's span text in plain CSS (`web/src/styles/marks.css`). The te
 - A claim whose status is `verified` but whose verdict is null shows as `failed`.
 - Each mark carries a visually hidden label, such as "supported claim 2", that is read aloud but never copied with the text.
 - With an `href` a mark is an in page link to its claim card (`#claim-<id>`) and is focusable; without one it is a plain span.
-- When two spans overlap, the one that starts first keeps its mark; the other becomes an unplaced claim.
+- When spans overlap, each word goes to the shortest claim that covers it, so a claim nested in a wider one keeps its words and the wider claim marks the rest (in one or more pieces; only the first carries its anchor, the rest read "continued"). A claim left with no words of its own (the same span as a lower numbered claim) becomes an unplaced claim.
 
 ## Components
 
@@ -168,7 +168,7 @@ All in `web/src/components/`, one file each, typed props, no data fetching. The 
 | `PasteBox` | empty, with text, over the limit (red count, by how much, submit disabled), sending (`submitting`: submit disabled, reads "Sending…") |
 | `StatusLine` | queued, extracting, verifying, synthesising ("checking…", with "N of M claims done" when both are known), done ("checked"), failed ("could not finish"); queued after a snag (`retry`: "Hit a snag, trying again at <time> (attempt N)", or "… trying again now …"); not a live region (`announce={false}`, for a page that announces progress itself) |
 | `ClaimCard` | each claim state; with a "show in the article" link, or without when the claim has no mark; once its votes are in, a native `<details>` "Show the K votes" listing each vote (verdict, self confidence, reasoning, model · prompt; a failed vote with its error type), left out with `showVotes={false}`; selected (`selected`: the box in `--stamp-ink` at ink weight, for the card the URL hash names); focusable by script (`tabIndex={-1}`) |
-| `UnplacedClaimNote` | no span; pushed out by an overlap |
+| `UnplacedClaimNote` | no span; every word covered by a shorter claim |
 | `SummaryBox` | the report summary |
 | `Stamp` | CHECKED; PARTLY CHECKED · N CLAIMS FAILED; COULD NOT FINISH; nothing before `done` or `failed` |
 | `ProofLayout` | paragraphs with their margin notes beside them from 1024px, stacked under them below; unplaced claims after the text; drawing in every mark (`animateIn`) or only the marks of the claim ids in `animateIds` (the verdicts that arrived live) |

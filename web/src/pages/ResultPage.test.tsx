@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 function claimList() {
-  return screen.getByRole("region", { name: /^Claims \(/ });
+  return screen.getByRole("region", { name: /^(Supported |Refuted |Unverifiable )?claims \(/i });
 }
 
 function proof() {
@@ -164,6 +164,39 @@ describe("composition (AC-10)", () => {
     expect(within(list).getByRole("heading", { level: 2 })).toHaveTextContent("Claims (8)");
     const cards = list.querySelectorAll("article");
     expect([...cards].map((c) => c.id)).toEqual(MIXED_CLAIMS.map((c) => `claim-${c.id}`));
+  });
+});
+
+describe("summary counts filter the claim list", () => {
+  function countsReport(): ArticleResource {
+    const of = (verdict: string) => DONE_CLAIMS.filter((c) => c.verdict === verdict).length;
+    const summary = `Checked ${DONE_CLAIMS.length} claims: ${of("supported")} supported, ${of("refuted")} refuted, ${of("unverifiable")} unverifiable. Two figures do not hold up.`;
+    return { ...DONE, report: { ...REPORT, summary } };
+  }
+
+  it("lists only the picked verdict, focuses the list, and shows all again", async () => {
+    await showing(countsReport());
+    const refuted = DONE_CLAIMS.filter((c) => c.verdict === "refuted");
+    await userEvent.click(screen.getByRole("button", { name: `${refuted.length} refuted` }));
+    const heading = within(claimList()).getByRole("heading", { level: 2 });
+    expect(heading).toHaveTextContent(`Refuted claims (${refuted.length} of ${DONE_CLAIMS.length})`);
+    expect(heading).toHaveFocus();
+    expect([...claimList().querySelectorAll("article")].map((c) => c.id)).toEqual(refuted.map((c) => `claim-${c.id}`));
+    expect(screen.getByRole("button", { name: `${refuted.length} refuted` })).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(screen.getByRole("button", { name: "Show all claims" }));
+    expect(within(claimList()).getByRole("heading", { level: 2 })).toHaveTextContent(`Claims (${DONE_CLAIMS.length})`);
+  });
+
+  it("clears the filter when the pressed count is pressed again", async () => {
+    await showing(countsReport());
+    const supported = DONE_CLAIMS.filter((c) => c.verdict === "supported").length;
+    const button = screen.getByRole("button", { name: `${supported} supported` });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(within(claimList()).getByRole("heading", { level: 2 })).toHaveTextContent(`Claims (${DONE_CLAIMS.length})`);
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 });
 

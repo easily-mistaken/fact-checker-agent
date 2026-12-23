@@ -218,6 +218,19 @@ describe("labels, notes, and cards (AC-7)", () => {
     expect(screen.getByText("Not marked: these words overlap a claim marked in the text.")).toBeInTheDocument();
   });
 
+  it("turns the summary's counts into toggle buttons when it can filter", async () => {
+    const onFilter = vi.fn();
+    const summary = "Checked 5 claims: 3 supported, 2 refuted, 0 unverifiable. One date is wrong.";
+    render(<SummaryBox summary={summary} filter="refuted" onFilter={onFilter} />);
+    expect(screen.getByRole("region", { name: "Summary" })).toHaveTextContent(summary);
+    expect(screen.getByRole("button", { name: "3 supported" })).toHaveAttribute("aria-pressed", "false");
+    const refuted = screen.getByRole("button", { name: "2 refuted" });
+    expect(refuted).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "0 unverifiable" })).toBeNull();
+    await userEvent.click(refuted);
+    expect(onFilter).toHaveBeenCalledWith("refuted");
+  });
+
   it("shows the summary under a heading", () => {
     render(<SummaryBox summary="Checked 8 claims." />);
     expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument();
@@ -350,7 +363,8 @@ describe("ProofLayout (AC-7, AC-8, AC-19)", () => {
     const { container } = render(<ProofLayout body={body} claims={claims} />);
     const grid = container.querySelector(".proof-grid");
     const children = [...(grid?.children ?? [])].map((el) => el.className.split(" ")[0]);
-    expect(children).toEqual(["proof-text", "proof-notes", "proof-text", "proof-notes"]);
+    expect(children).toEqual(["proof-cell", "proof-notes", "proof-cell", "proof-notes"]);
+    expect(grid?.children[0]?.firstElementChild).toHaveClass("proof-text");
     expect(grid?.children[1]).toHaveTextContent("supported · claim 1");
     expect(grid?.children[3]).toHaveTextContent("refuted · claim 2");
     expect(screen.getByRole("region", { name: "Claims not marked in the text" })).toHaveTextContent(
@@ -363,6 +377,21 @@ describe("ProofLayout (AC-7, AC-8, AC-19)", () => {
     const link = screen.getByRole("link", { name: /^supported claim 1:\s?alpha$/ });
     expect(link).toHaveAttribute("href", "#claim-a");
     expect(link).toHaveAttribute("id", "mark-a");
+  });
+
+  it("splits a wide claim around a nested one, anchoring only its first piece", () => {
+    const text = "She was born in Warsaw in 1869.";
+    const nested = [
+      claim({ id: "wide", idx: 0, verdict: "refuted", spanStart: 0, spanEnd: text.indexOf(".") }),
+      claim({ id: "narrow", idx: 1, spanStart: 0, spanEnd: text.indexOf(" in 1869") }),
+    ];
+    render(<ProofLayout body={text} claims={nested} />);
+    expect(screen.getByRole("link", { name: /^supported claim 2:\s?She was born in Warsaw$/ })).toHaveAttribute(
+      "id",
+      "mark-narrow",
+    );
+    expect(screen.getByRole("link", { name: /^refuted claim 1:\s?in 1869$/ })).toHaveAttribute("id", "mark-wide");
+    expect(screen.queryByRole("region", { name: "Claims not marked in the text" })).toBeNull();
   });
 
   it("keeps the article text whole", () => {
