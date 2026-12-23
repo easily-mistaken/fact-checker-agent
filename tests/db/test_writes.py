@@ -264,7 +264,7 @@ async def test_failed_claim_retallies_and_verified_is_final(store: PostgresStore
     failed = tallied(claim_id, votes)
     assert failed.status == "failed"
     assert await store.save_claim_tally(failed)
-    assert await store.save_claim_tally(failed), "failed to failed rewrites, harmless on redelivery"
+    assert not await store.save_claim_tally(failed), "the same failed tally again changes nothing (spec 0014, AC-5)"
     assert [t.sample_idx for t in await store.vote_tasks(ext.article_id) if t.claim.id == claim_id] == [0, 1]
 
     fixed = [ok_vote(claim_id, 0), ok_vote(claim_id, 1), votes[2]]

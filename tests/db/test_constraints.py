@@ -1,4 +1,5 @@
-"""The database rejects invalid rows on its own (spec 0007, AC-18; the lease CHECKs from spec 0008, AC-14).
+"""The database rejects invalid rows on its own (spec 0007, AC-18; the lease CHECKs from spec 0008, AC-14;
+the event log from spec 0014, AC-3).
 
 Each case writes one violating row with raw SQL, bypassing the Store, and expects the IntegrityError
 to name the constraint. Postgres checks CHECK constraints in name order and reports the first that
@@ -113,8 +114,15 @@ LLM_REPORT: dict[str, Any] = TEMPLATE_REPORT | {
     "attempts": 1,
 }
 
+EVENT: dict[str, Any] = {
+    "article_id": AID,
+    "seq": 1,
+    "kind": "status",
+    "data": '{"kind": "status", "status": "queued"}',
+}
 PARENTS: Mapping[str, tuple[str, ...]] = {
     "articles": (),
+    "article_events": ("articles",),
     "extractions": ("articles",),
     "reports": ("articles",),
     "claims": ("articles", "extractions"),
@@ -126,6 +134,7 @@ BASE: Mapping[str, dict[str, Any]] = {
     "claims": CLAIM_ROW,
     "votes": OK_VOTE,
     "reports": TEMPLATE_REPORT,
+    "article_events": EVENT,
 }
 
 
@@ -170,6 +179,7 @@ CASES: list[Case] = [
     # articles
     Case("ck_articles_id_hex", "articles", article(id=AID.upper()), drop=("ck_articles_id_hash",)),
     Case("ck_articles_id_hash", "articles", article(id="0" * 64)),
+    Case("ck_articles_event_seq", "articles", article(event_seq=-1)),
     Case("ck_articles_body_nonempty", "articles", article(id=EMPTY_ID, body="")),
     Case("ck_articles_status", "articles", article(status="running")),
     Case("ck_articles_k_odd", "articles", article(k=2)),
@@ -244,6 +254,12 @@ CASES: list[Case] = [
     Case("ck_reports_source", "reports", LLM_REPORT | {"source": "human"}),
     Case("pk_reports", "reports", TEMPLATE_REPORT, seed_same=True),
     Case("fk_reports_article_id_articles", "reports", TEMPLATE_REPORT, seed_parents=False),
+    # article_events (spec 0014, AC-3)
+    Case("ck_article_events_seq", "article_events", EVENT | {"seq": 0}),
+    Case("ck_article_events_kind", "article_events", EVENT | {"kind": "vote", "data": '{"kind": "vote"}'}),
+    Case("ck_article_events_data_kind", "article_events", EVENT | {"kind": "report"}),
+    Case("pk_article_events", "article_events", EVENT, seed_same=True),
+    Case("fk_article_events_article_id_articles", "article_events", EVENT, seed_parents=False),
 ]
 
 
@@ -295,7 +311,7 @@ def test_every_named_constraint_has_a_case(raw: Engine) -> None:
         names = conn.execute(
             text(
                 "SELECT c.conname FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid"
-                " WHERE t.relname IN ('articles', 'extractions', 'claims', 'votes', 'reports')"
+                " WHERE t.relname IN ('articles', 'extractions', 'claims', 'votes', 'reports', 'article_events')"
                 " AND c.contype IN ('c', 'u', 'p', 'f')"
             )
         ).scalars()

@@ -16,7 +16,7 @@ from factcheck.models import RUNNING_STATUSES
 
 pytestmark = pytest.mark.db
 
-TABLES = {"articles", "extractions", "claims", "votes", "reports"}
+TABLES = {"articles", "extractions", "claims", "votes", "reports", "article_events"}
 LEASE_COLUMNS = {"lease_token", "lease_owner", "lease_expires_at", "available_at"}
 LEASE_CHECKS = {
     "ck_articles_lease_all_or_none",
@@ -24,7 +24,7 @@ LEASE_CHECKS = {
     "ck_articles_lease_terminal",
     "ck_articles_lease_owner",
 }
-HEAD = "0003"
+HEAD = "0004"
 runner = CliRunner()
 
 

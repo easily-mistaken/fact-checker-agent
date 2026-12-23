@@ -177,7 +177,7 @@ class VerdictCounts(BaseModel):
                 return self.unverifiable
 
     @classmethod
-    def of_votes(cls, votes: Sequence["Vote"]) -> "VerdictCounts":
+    def of_votes(cls, votes: Sequence["Vote | EventVote"]) -> "VerdictCounts":
         ok = [v.verdict for v in votes if v.status == "ok"]
         return cls(
             supported=ok.count("supported"),
@@ -378,6 +378,8 @@ class Article(BaseModel):
     """Claimable once the database clock reaches this."""
     created_at: datetime
     updated_at: datetime
+    event_seq: NonNegativeInt = 0
+    """The newest event's `seq` (spec 0014); 0 for an article stored before the event log."""
 
     @model_validator(mode="after")
     def _failed_has_error(self) -> Self:
@@ -463,3 +465,123 @@ class ArticleResult(BaseModel):
         if any(a >= b for a, b in pairwise(positions)):
             raise ValueError("verdicts must be unique and in claim idx order")
         return self
+
+
+# The event log (spec 0014). Each stored change appends one `ArticleEvent`, numbered 1, 2, 3 per article.
+# Event data never holds a lease field, raw LLM output, tokens, latency, or a vote's error message.
+
+type EventKind = Literal["status", "extraction", "claim", "report"]
+
+
+class StatusChanged(BaseModel):
+    """The article's status after a write, with the row's attempts and availability then."""
+
+    kind: Literal["status"] = "status"
+    status: ArticleStatus
+    attempts: NonNegativeInt
+    available_at: datetime
+    error_type: str | None = None
+    error: str | None = None
+    """The stored message, already cut to 1000 characters by the store."""
+
+    @model_validator(mode="after")
+    def _error_only_when_failed(self) -> Self:
+        has_type, has_error = self.error_type is not None, self.error is not None
+        if self.status == "failed" and not (has_type and has_error):
+            raise ValueError("a failed status event needs error_type and error")
+        if self.status != "failed" and (has_type or has_error):
+            raise ValueError("only a failed status event has error_type or error")
+        return self
+
+
+class ClaimsExtracted(BaseModel):
+    """The stored extraction: its flags and counts, and every claim in `idx` order."""
+
+    kind: Literal["extraction"] = "extraction"
+    flags: list[ExtractionFlag]
+    duplicates_dropped: NonNegativeInt
+    invalid_dropped: NonNegativeInt
+    claims: list[Claim]
+
+
+class EventVote(BaseModel):
+    """A vote as an event shows it: the public fields only (no error message, raw output, or usage)."""
+
+    sample_idx: NonNegativeInt
+    status: VoteStatus
+    verdict: Verdict | None
+    self_confidence: float | None
+    reasoning: str | None
+    error_type: str | None
+    model: str
+    prompt_id: str
+
+    @classmethod
+    def of(cls, vote: Vote) -> "EventVote":
+        return cls.model_validate(vote.model_dump(include=set(cls.model_fields)))
+
+
+class ClaimTallied(BaseModel):
+    """A claim's stored tally, with the claim itself and its votes."""
+
+    kind: Literal["claim"] = "claim"
+    claim: Claim
+    status: ClaimStatus
+    verdict: Verdict | None = None
+    agreement: float | None = Field(default=None, ge=0, le=1)
+    confidence: ConfidenceLabel | None = None
+    justification: str | None = None
+    counts: VerdictCounts
+    votes: list[EventVote]
+    """Sorted by `sample_idx`."""
+
+    @model_validator(mode="after")
+    def _is_consistent(self) -> Self:
+        indexes = [v.sample_idx for v in self.votes]
+        if any(a >= b for a, b in pairwise(indexes)):
+            raise ValueError("votes must have unique, ascending sample_idx")
+        if self.counts != VerdictCounts.of_votes(self.votes):
+            raise ValueError("counts must match the votes")
+        outcome = (self.verdict, self.agreement, self.confidence, self.justification)
+        if self.status == "verified" and any(v is None for v in outcome):
+            raise ValueError("a verified claim needs verdict, agreement, confidence, and justification")
+        if self.status == "failed" and any(v is not None for v in outcome):
+            raise ValueError("a failed claim has no verdict, agreement, confidence, or justification")
+        return self
+
+    @classmethod
+    def of(cls, claim: Claim, verdict: ClaimVerdict) -> "ClaimTallied":
+        if claim.id != verdict.claim_id:
+            raise ValueError("the verdict belongs to another claim")
+        return cls(
+            claim=claim,
+            status=verdict.status,
+            verdict=verdict.verdict,
+            agreement=verdict.agreement,
+            confidence=verdict.confidence,
+            justification=verdict.justification,
+            counts=verdict.counts,
+            votes=[EventVote.of(v) for v in verdict.votes],
+        )
+
+
+class ReportSaved(BaseModel):
+    """The stored report's public part."""
+
+    kind: Literal["report"] = "report"
+    summary: str
+    commentary: str | None
+    source: ReportSource
+    totals: VerdictCounts
+
+
+type EventData = Annotated[StatusChanged | ClaimsExtracted | ClaimTallied | ReportSaved, Field(discriminator="kind")]
+
+
+class ArticleEvent(BaseModel):
+    """One stored event: `seq` runs 1..`Article.event_seq` per article with no gap, in commit order."""
+
+    article_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    seq: PositiveInt
+    data: EventData
+    created_at: datetime

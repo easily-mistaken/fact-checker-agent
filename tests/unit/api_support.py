@@ -7,6 +7,7 @@ from typing import Any
 
 from factcheck.models import (
     Article,
+    ArticleEvent,
     ArticleResult,
     ArticleStatus,
     Claim,
@@ -195,6 +196,9 @@ class DownStore:
         raise self.error
 
     async def get_result(self, article_id: str) -> ArticleResult | None:
+        raise self.error
+
+    async def events_after(self, article_id: str, after_seq: int, *, limit: int) -> list[ArticleEvent]:
         raise self.error
 
     async def aclose(self) -> None:

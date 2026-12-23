@@ -6,6 +6,11 @@ transaction, so they see one snapshot. Every SQLAlchemy and psycopg error is map
 `StoreError`, so no SQLAlchemy type crosses a public method.
 
 Status writes are fenced: `transition` and `mark_failed` compare `lease_token` in the same `UPDATE`.
+
+Every write that changes state also appends one event to `article_events` in the same transaction
+(spec 0014, AC-5): the status writes fold `event_seq = event_seq + 1` into their own `UPDATE`, and the
+data writes bump it in a separate statement after the data. The bump takes the article's row lock, so
+`seq` is gapless and in commit order per article; a claim row is always locked before its article row.
 Every lease time comes from the database clock. The lease token is never logged and never put on an
 `Article`.
 """
@@ -42,17 +47,23 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from sqlalchemy.sql.dml import ReturningUpdate
 
 from factcheck.config import Settings
-from factcheck.db.schema import articles, claims, extractions, reports, votes
+from factcheck.db.schema import article_events, articles, claims, extractions, reports, votes
 from factcheck.models import (
     ALLOWED_FROM,
     Article,
+    ArticleEvent,
     ArticleResult,
     ArticleStatus,
     Claim,
+    ClaimsExtracted,
+    ClaimTallied,
     ClaimVerdict,
+    EventData,
     ExtractionResult,
     Lease,
     Report,
+    ReportSaved,
+    StatusChanged,
     UntalliedClaim,
     VerdictCounts,
     Vote,
@@ -85,6 +96,19 @@ RECOVERY_OUTCOMES = {
     ("failed", "LeaseExpired"): "failed_lease_expired",
     ("failed", "AttemptsExhausted"): "failed_attempts_exhausted",
 }
+
+MAX_EVENT_BATCH = 1000
+STATUS_RETURNING = (
+    articles.c.id,
+    articles.c.status,
+    articles.c.attempts,
+    articles.c.available_at,
+    articles.c.last_error_type,
+    articles.c.last_error,
+    articles.c.event_seq,
+)
+"""What a status write returns: the row after the write, for its event (AC-5)."""
+NEXT_SEQ = {"event_seq": articles.c.event_seq + 1}
 
 CLAIM_COLUMNS = ("id", "article_id", "idx", "text", "quote", "span_start", "span_end", "span_match", "span_score")
 VOTE_COLUMNS = tuple(c.name for c in votes.c if c.name not in ("created_at", "updated_at"))
@@ -142,6 +166,34 @@ def _claim(row: RowMapping) -> Claim:
 
 def _vote(row: RowMapping) -> Vote:
     return Vote.model_validate({name: row[name] for name in VOTE_COLUMNS} | {"claim_id": str(row["claim_id"])})
+
+
+def _status_changed(row: RowMapping) -> StatusChanged:
+    """The status event for a row as it stands after a write. Errors only when it is `failed`."""
+    failed = row["status"] == "failed"
+    return StatusChanged(
+        status=row["status"],
+        attempts=row["attempts"],
+        available_at=row["available_at"],
+        error_type=row["last_error_type"] if failed else None,
+        error=row["last_error"] if failed else None,
+    )
+
+
+def _event_row(article_id: str, seq: int, data: EventData) -> dict[str, object]:
+    return {"article_id": article_id, "seq": seq, "kind": data.kind, "data": data.model_dump(mode="json")}
+
+
+async def _insert_status_event(conn: AsyncConnection, row: RowMapping) -> None:
+    """Insert the event for a status write whose `UPDATE` already bumped `event_seq` (STATUS_RETURNING)."""
+    await conn.execute(insert(article_events).values(_event_row(row["id"], row["event_seq"], _status_changed(row))))
+
+
+async def _append_event(conn: AsyncConnection, article_id: str, data: EventData) -> None:
+    """Bump the article's `event_seq` and insert `data` under it. Call it last in the transaction."""
+    bump = update(articles).where(articles.c.id == article_id).values(NEXT_SEQ).returning(articles.c.event_seq)
+    seq = (await conn.execute(bump)).scalar_one()
+    await conn.execute(insert(article_events).values(_event_row(article_id, seq, data)))
 
 
 def _claim_uuid(claim_id: str) -> uuid.UUID | None:
@@ -213,13 +265,15 @@ class PostgresStore:
         async with self._write() as conn:
             stmt = (
                 insert(articles)
-                .values(id=article_id, body=body, k=k, status="queued", attempts=0)
+                .values(id=article_id, body=body, k=k, status="queued", attempts=0, event_seq=1)
                 .on_conflict_do_nothing(index_elements=[articles.c.id])
                 .returning(*articles.c)
             )
             row = (await conn.execute(stmt)).mappings().one_or_none()
             created = row is not None
-            if row is None:
+            if row is not None:
+                await _insert_status_event(conn, row)
+            else:
                 row = (await conn.execute(select(articles).where(articles.c.id == article_id))).mappings().one()
             article = _article_of(row)
         with structlog.contextvars.bound_contextvars(article_id=article_id):
@@ -289,6 +343,9 @@ class PostgresStore:
         )
         async with self._write() as conn:
             recovered = (await conn.execute(sweep)).mappings().all()
+            if recovered:
+                events = [_event_row(r["id"], r["event_seq"], _status_changed(r)) for r in recovered]
+                await conn.execute(insert(article_events), events)
             row = (await conn.execute(claim)).mappings().one_or_none()
         # Logged after commit, so a rolled back claim never reports a recovery.
         for r in recovered:
@@ -307,12 +364,14 @@ class PostgresStore:
         return lease
 
     @staticmethod
-    def _sweep(max_attempts: int) -> ReturningUpdate[str, str, str | None, int, str | None]:
+    def _sweep(
+        max_attempts: int,
+    ) -> ReturningUpdate[str, str, int, datetime, str | None, str | None, int, int, str | None]:
         """Recover expired leases and fail unleased `queued` rows at the cap (spec 0008, AC-6).
 
         One statement: a locked CTE of stale rows (`SKIP LOCKED`, so two sweepers never take the same row)
-        feeding an `UPDATE ... FROM`, returning the CTE's old `attempts` and `lease_owner`. It never
-        changes `attempts`.
+        feeding an `UPDATE ... FROM`, returning the row after the write (for its status event) and the
+        CTE's old `attempts` and `lease_owner`. It never changes `attempts`; it bumps `event_seq`.
         """
         stale = (
             select(articles.c.id, articles.c.status, articles.c.attempts, articles.c.lease_owner)
@@ -350,11 +409,10 @@ class PostgresStore:
                 available_at=case((at_cap, articles.c.available_at), else_=func.now()),
                 updated_at=func.now(),
                 **NO_LEASE,
+                **NEXT_SEQ,
             )
             .returning(
-                articles.c.id,
-                articles.c.status,
-                articles.c.last_error_type,
+                *STATUS_RETURNING,
                 stale.c.attempts.label("old_attempts"),
                 stale.c.lease_owner.label("old_lease_owner"),
             )
@@ -393,13 +451,16 @@ class PostgresStore:
                 attempts=attempts,
                 updated_at=func.now(),
                 **NO_LEASE,
+                **NEXT_SEQ,
             )
-            .returning(articles.c.id)
+            .returning(*STATUS_RETURNING)
         )
         async with self._write() as conn:
-            if (await conn.execute(stmt)).first() is None:
+            row = (await conn.execute(stmt)).mappings().one_or_none()
+            if row is None:
                 await self._held(conn, article_id, token, "requeue")
                 raise StoreError(f"article {article_id} holds this lease but could not be requeued")
+            await _insert_status_event(conn, row)
         with structlog.contextvars.bound_contextvars(article_id=article_id):
             log.info("queue.requeued", delay_s=delay_s, refund_attempt=refund_attempt)
 
@@ -417,14 +478,17 @@ class PostgresStore:
         guard = _status_guard(article_id, to)
         if guard is not None:
             conditions.append(guard)
-        values: dict[str, object] = {"status": to, "updated_at": func.now()}
+        values: dict[str, object] = {"status": to, "updated_at": func.now(), **NEXT_SEQ}
         if to == "done":
             values |= NO_LEASE
-        stmt = update(articles).where(*conditions).values(values).returning(articles.c.id)
+        stmt = update(articles).where(*conditions).values(values).returning(*STATUS_RETURNING)
         async with self._write() as conn:
-            changed = (await conn.execute(stmt)).first() is not None
-            if not changed:
+            row = (await conn.execute(stmt)).mappings().one_or_none()
+            changed = row is not None
+            if row is None:
                 await self._held(conn, article_id, token, "transition")
+            else:
+                await _insert_status_event(conn, row)
         with structlog.contextvars.bound_contextvars(article_id=article_id):
             log.info("store.transition", to=to, changed=changed)
         return changed
@@ -440,14 +504,17 @@ class PostgresStore:
                 last_error=error[:MAX_ERROR_CHARS],
                 updated_at=func.now(),
                 **NO_LEASE,
+                **NEXT_SEQ,
             )
-            .returning(articles.c.id)
+            .returning(*STATUS_RETURNING)
         )
         async with self._write() as conn:
-            if (await conn.execute(stmt)).first() is None:
+            row = (await conn.execute(stmt)).mappings().one_or_none()
+            if row is None:
                 await self._held(conn, article_id, token, "mark_failed")
                 # A held lease is always on a queued or running article (ck_articles_lease_terminal).
                 raise StoreError(f"article {article_id} holds this lease but could not be failed")
+            await _insert_status_event(conn, row)
         with structlog.contextvars.bound_contextvars(article_id=article_id):
             log.warning("store.article_failed", error_type=error_type)
 
@@ -455,13 +522,16 @@ class PostgresStore:
         stmt = (
             update(articles)
             .where(articles.c.id == article_id, articles.c.status == "failed")
-            .values(status="queued", attempts=0, available_at=func.now(), updated_at=func.now())
-            .returning(articles.c.id)
+            .values(status="queued", attempts=0, available_at=func.now(), updated_at=func.now(), **NEXT_SEQ)
+            .returning(*STATUS_RETURNING)
         )
         async with self._write() as conn:
-            changed = (await conn.execute(stmt)).first() is not None
-            if not changed:
+            row = (await conn.execute(stmt)).mappings().one_or_none()
+            changed = row is not None
+            if row is None:
                 await self._require_article(conn, article_id)
+            else:
+                await _insert_status_event(conn, row)
         with structlog.contextvars.bound_contextvars(article_id=article_id):
             log.info("queue.requeued_failed", changed=changed)
         return changed
@@ -500,6 +570,14 @@ class PostgresStore:
             if inserted and result.claims:
                 rows = [c.model_dump(include=set(CLAIM_COLUMNS)) | {"id": uuid.UUID(c.id)} for c in result.claims]
                 await conn.execute(insert(claims), rows)
+            if inserted:
+                extracted = ClaimsExtracted(
+                    flags=list(result.flags),
+                    duplicates_dropped=result.duplicates_dropped,
+                    invalid_dropped=result.invalid_dropped,
+                    claims=result.claims,
+                )
+                await _append_event(conn, result.article_id, extracted)
         with structlog.contextvars.bound_contextvars(article_id=result.article_id):
             log.info("store.extraction_saved", inserted=inserted, claims=len(result.claims))
         return inserted
@@ -594,9 +672,17 @@ class PostgresStore:
                 raise ValueError("verdict counts differ from the stored votes")
             if _vote_keys(verdict.votes) != _vote_keys(stored):
                 raise ValueError("verdict votes differ from the stored votes")
+            # Only a real change writes, so a repeated tally appends no event (spec 0014, AC-5).
+            differs = or_(
+                claims.c.status.is_distinct_from(verdict.status),
+                claims.c.verdict.is_distinct_from(verdict.verdict),
+                claims.c.agreement.is_distinct_from(verdict.agreement),
+                claims.c.confidence.is_distinct_from(verdict.confidence),
+                claims.c.justification.is_distinct_from(verdict.justification),
+            )
             stmt = (
                 update(claims)
-                .where(claims.c.id == key, claims.c.status != "verified")
+                .where(claims.c.id == key, claims.c.status != "verified", differs)
                 .values(
                     status=verdict.status,
                     verdict=verdict.verdict,
@@ -605,9 +691,12 @@ class PostgresStore:
                     justification=verdict.justification,
                     updated_at=func.now(),
                 )
-                .returning(claims.c.id)
+                .returning(*(claims.c[name] for name in CLAIM_COLUMNS))
             )
-            changed = (await conn.execute(stmt)).first() is not None
+            row = (await conn.execute(stmt)).mappings().one_or_none()
+            changed = row is not None
+            if row is not None:
+                await _append_event(conn, article_id, ClaimTallied.of(_claim(row), verdict))
         with structlog.contextvars.bound_contextvars(article_id=article_id, claim_id=verdict.claim_id):
             log.debug("store.claim_tallied", status=verdict.status, changed=changed)
         return changed
@@ -661,9 +750,33 @@ class PostgresStore:
                 .returning(reports.c.article_id)
             )
             inserted = (await conn.execute(stmt)).first() is not None
+            if inserted:
+                saved = ReportSaved(
+                    summary=report.summary, commentary=report.commentary, source=report.source, totals=report.totals
+                )
+                await _append_event(conn, report.article_id, saved)
         with structlog.contextvars.bound_contextvars(article_id=report.article_id):
             log.info("store.report_saved", inserted=inserted, source=report.source)
         return inserted
+
+    # Events
+
+    async def events_after(self, article_id: str, after_seq: int, *, limit: int) -> list[ArticleEvent]:
+        if after_seq < 0:
+            raise ValueError(f"after_seq must be >= 0, got {after_seq}")
+        if not 1 <= limit <= MAX_EVENT_BATCH:
+            raise ValueError(f"limit must be in 1..{MAX_EVENT_BATCH}, got {limit}")
+        stmt = (
+            select(
+                article_events.c.article_id, article_events.c.seq, article_events.c.data, article_events.c.created_at
+            )
+            .where(article_events.c.article_id == article_id, article_events.c.seq > after_seq)
+            .order_by(article_events.c.seq)
+            .limit(limit)
+        )
+        async with self._read() as conn:
+            rows = (await conn.execute(stmt)).mappings().all()
+        return [ArticleEvent.model_validate(dict(row)) for row in rows]
 
     # Full result
 

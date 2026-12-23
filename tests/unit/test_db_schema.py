@@ -1,7 +1,7 @@
 """The schema metadata, checked offline (spec 0007, AC-3).
 
 `alembic check` and the constraint tests cover the live database. These pin the rules a reader of
-`schema.py` relies on without a database: five tables, every CHECK named once by the convention,
+`schema.py` relies on without a database: six tables, every CHECK named once by the convention,
 no anonymous constraints, and no native ENUM types.
 """
 
@@ -12,11 +12,12 @@ from sqlalchemy import CheckConstraint, Enum, ForeignKeyConstraint, PrimaryKeyCo
 
 from factcheck.db.schema import NAMING_CONVENTION, metadata
 
-# covers: AC-3 (CHECK counts per table from the spec's CHECK constraints list; spec 0008 adds four lease CHECKs)
-CHECKS_PER_TABLE = {"articles": 11, "extractions": 3, "claims": 10, "votes": 7, "reports": 5}
+# covers: AC-3 (CHECK counts per table from the spec's CHECK constraints list; spec 0008 adds four lease CHECKs;
+# spec 0014 adds ck_articles_event_seq and the three article_events CHECKs)
+CHECKS_PER_TABLE = {"articles": 12, "extractions": 3, "claims": 10, "votes": 7, "reports": 5, "article_events": 3}
 
 
-def test_metadata_holds_exactly_the_five_tables() -> None:
+def test_metadata_holds_exactly_the_six_tables() -> None:
     # covers: AC-3
     assert set(metadata.tables) == set(CHECKS_PER_TABLE)
 
