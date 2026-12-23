@@ -246,6 +246,20 @@ describe("labels, notes, and cards (AC-7)", () => {
     expect(group.querySelectorAll(":scope > div > details")).toHaveLength(2);
   });
 
+  it("folds a compact claim card to one line that opens to the rest, and opens it when selected", async () => {
+    const { container, rerender } = render(<ClaimCard claim={claim()} compact />);
+    const card = screen.getByRole("article");
+    expect(card).toHaveAttribute("id", "claim-c1");
+    const row = container.querySelector("details") as HTMLDetailsElement;
+    expect(row.open).toBe(false);
+    expect(within(row.querySelector("summary") as HTMLElement).getByText("supported · claim 2")).toBeInTheDocument();
+    await userEvent.click(screen.getByText(claim().text));
+    expect(row.open).toBe(true);
+    expect(screen.getByText("Matches the census.")).toBeVisible();
+    rerender(<ClaimCard claim={claim({ id: "sel" })} compact selected />);
+    expect((container.querySelector("details") as HTMLDetailsElement).open).toBe(true);
+  });
+
   it("gives a claim card its anchor, its text, and a link back to the mark", () => {
     render(<ClaimCard claim={claim()} />);
     const card = screen.getByRole("article");
