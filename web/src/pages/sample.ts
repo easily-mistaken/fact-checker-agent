@@ -4,7 +4,7 @@
  * no span. Span offsets are computed here with `indexOf`, never typed by hand.
  */
 
-import type { ClaimView, Confidence, Verdict, Vote } from "../lib/verdict";
+import type { ClaimView, Confidence, Verdict, Vote } from "../lib/verdict.ts"; // with the extension, so e2e/fixtures.ts (nodenext) can import this file
 
 export const SAMPLE_BODY = [
   "Harbour Point sits at the mouth of the Kell estuary, and its lighthouse, first lit in 1874, still guides boats into the harbour every night. The town has grown slowly: the last census counted 4,212 residents, up from just under 4,000 a decade earlier.",

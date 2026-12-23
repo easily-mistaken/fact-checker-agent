@@ -84,9 +84,9 @@ describe("/design (AC-9, AC-12)", () => {
 describe("keyboard (AC-8)", () => {
   it("tabs through every control in DOM order, which is reading order", async () => {
     const { container } = renderDesign();
-    const focusable = [...container.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), textarea")].filter(
-      (el) => el.tabIndex >= 0,
-    );
+    const focusable = [
+      ...container.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), textarea, details > summary"),
+    ].filter((el) => el.tabIndex >= 0);
     expect(container.querySelectorAll("[tabindex]:not([tabindex='-1']):not([tabindex='0'])")).toHaveLength(0);
     const visited: HTMLElement[] = [];
     for (let i = 0; i < focusable.length; i++) {

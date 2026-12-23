@@ -1,21 +1,81 @@
-import { Link } from "react-router";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+import { Button } from "../components/Button";
+import { PasteBox } from "../components/PasteBox";
 import { ProofLayout } from "../components/ProofLayout";
-import { RoughShape } from "../components/RoughShape";
 import { Stamp } from "../components/Stamp";
+import {
+  COULD_NOT_REACH,
+  DATABASE_DOWN,
+  failureText,
+  getHealth,
+  type SubmittedArticle,
+  submitArticle,
+} from "../lib/api";
+import { AlertLine } from "./PageNote";
 import { SAMPLE_BODY, SAMPLE_CLAIMS } from "./sample";
 
 /**
- * `/` until feature 16 builds the results page: what the tool does, how to run it today, and a
- * taste of the proof on the sample article.
+ * `/` (spec 0015, AC-5 to AC-7): what the tool does, the paste box, and a taste of the proof on the
+ * sample. The paste box waits for `GET /health`, which gives the article size limit. Submitting goes to
+ * `/check/<id>`; a refused submit keeps the text and says why.
  */
 
 const FIRST_PARAGRAPH = SAMPLE_BODY.split("\n\n")[0] ?? "";
 const FIRST_CLAIMS = SAMPLE_CLAIMS.filter((c) => c.spanEnd !== null && c.spanEnd <= FIRST_PARAGRAPH.length);
 
+type HealthState = { kind: "loading" } | { kind: "ready"; maxChars: number } | { kind: "error"; message: string };
+
+/** Router state `/check/:id` reads once: the submit response (spec 0015, AC-8). */
+export interface CheckRouteState {
+  submitted: SubmittedArticle;
+}
+
 export function HomePage() {
+  const navigate = useNavigate();
+  const [health, setHealth] = useState<HealthState>({ kind: "loading" });
+  const [text, setText] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const loadHealth = useCallback((signal?: AbortSignal) => {
+    setHealth({ kind: "loading" });
+    getHealth(signal).then(
+      (result) => {
+        if (result.ok) {
+          setHealth({ kind: "ready", maxChars: result.data.max_article_chars });
+        } else {
+          const database = result.kind === "http" && result.status === 503;
+          setHealth({ kind: "error", message: database ? DATABASE_DOWN : COULD_NOT_REACH });
+        }
+      },
+      () => undefined, // aborted: the page went away
+    );
+  }, []);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    loadHealth(abort.signal);
+    return () => abort.abort();
+  }, [loadHealth]);
+
+  async function submit(body: string) {
+    setSubmitting(true);
+    setSubmitError(null);
+    const result = await submitArticle(body);
+    if (result.ok) {
+      const state: CheckRouteState = { submitted: result.data };
+      navigate(`/check/${result.data.id}`, { state });
+      return;
+    }
+    setSubmitting(false);
+    setSubmitError(failureText(result));
+  }
+
   return (
     <div className="flex flex-col gap-12">
-      <section className="grid gap-10 wide:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] wide:items-center">
+      <title>factcheck</title>
+      <section className="flex flex-col gap-8">
         <div className="flex flex-col gap-5">
           <h1 className="m-0 text-h2 wide:text-h1">Every claim, marked on the page.</h1>
           <p className="m-0 max-w-[60ch] text-article text-ink">
@@ -23,28 +83,29 @@ export function HomePage() {
             the verdict right on the text: a highlight for what holds up, a strike for what doesn't, a pencil line for
             what can't be settled.
           </p>
-          <p className="m-0 font-hand text-note text-graphite">
-            The paste box and live results arrive with the next release. Until then, check from the command line.
-          </p>
         </div>
-        <div className="relative flex flex-col gap-3 rounded-md bg-paper-raised p-6">
-          <RoughShape
-            shape="box"
-            seedKey="home-cli"
-            width={420}
-            height={220}
-            className="pointer-events-none absolute inset-0 size-full"
-          />
-          <h2 className="relative m-0 font-record text-label font-bold text-graphite uppercase">Run it today</h2>
-          <pre className="relative m-0 overflow-x-auto font-record text-label leading-relaxed whitespace-pre-wrap text-ink">
-            {"uv run factcheck run article.md\nuv run factcheck submit article.md\nuv run factcheck worker"}
-          </pre>
-          <Link
-            to="/design"
-            className="relative inline-flex min-h-11 items-center self-start font-record text-label font-bold text-stamp-ink uppercase underline underline-offset-4"
-          >
-            See the design system
-          </Link>
+        <div className="flex max-w-3xl flex-col gap-3" aria-busy={health.kind === "loading" || undefined}>
+          {health.kind === "loading" && <p className="m-0 font-record text-label text-graphite">Getting ready…</p>}
+          {health.kind === "error" && (
+            <div className="flex flex-col items-start gap-3">
+              <AlertLine>{health.message}</AlertLine>
+              <Button variant="secondary" seedKey="home-health-retry" onClick={() => loadHealth()}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {health.kind === "ready" && (
+            <>
+              <PasteBox
+                value={text}
+                onChange={setText}
+                maxChars={health.maxChars}
+                onSubmit={(body) => void submit(body)}
+                submitting={submitting}
+              />
+              {submitError !== null && <AlertLine>{submitError}</AlertLine>}
+            </>
+          )}
         </div>
       </section>
 

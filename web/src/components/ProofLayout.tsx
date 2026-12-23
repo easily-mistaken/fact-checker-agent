@@ -18,12 +18,21 @@ export interface ProofLayoutProps {
   claims: readonly ClaimView[];
   /** Draw the marks in (off under reduced motion). */
   animateIn?: boolean;
+  /** Draw in only the marks of these claim ids (spec 0015, AC-15): the verdicts that arrived live. */
+  animateIds?: ReadonlySet<string>;
   /** Link each mark to its claim card (`#claim-<id>`); off when the page shows no claim list. */
   linkMarks?: boolean;
   className?: string;
 }
 
-export function ProofLayout({ body, claims, animateIn = false, linkMarks = true, className }: ProofLayoutProps) {
+export function ProofLayout({
+  body,
+  claims,
+  animateIn = false,
+  animateIds,
+  linkMarks = true,
+  className,
+}: ProofLayoutProps) {
   const segments = segmentArticle(body, claims);
   const byId = new Map(claims.map((c) => [c.id, c]));
   const unplaced = segments.unplaced.flatMap((id) => {
@@ -55,7 +64,7 @@ export function ProofLayout({ body, claims, animateIn = false, linkMarks = true,
                     state={claimState(claim.status, claim.verdict)}
                     claimNumber={claimNumber(claim)}
                     href={linkMarks ? `#${claimAnchor(claim.id)}` : undefined}
-                    animateIn={animateIn}
+                    animateIn={animateIn || (animateIds?.has(claim.id) ?? false)}
                   >
                     {piece.text}
                   </VerdictMark>

@@ -165,13 +165,13 @@ All in `web/src/components/`, one file each, typed props, no data fetching. The 
 | `VerdictLabel` | supported, refuted, unverifiable, pending, failed; with the claim number |
 | `MarginNote` | sign, label, tally, confidence word (when set), handwritten note; pending says "checking…", failed says "couldn't check this one" |
 | `Button` | primary, secondary, disabled, focused |
-| `PasteBox` | empty, with text, over the limit (red count, by how much, submit disabled) |
-| `StatusLine` | queued, extracting, verifying, synthesising ("checking…", with "N of M claims done" when both are known), done ("checked"), failed ("could not finish") |
-| `ClaimCard` | each claim state; with a "show in the article" link, or without when the claim has no mark |
+| `PasteBox` | empty, with text, over the limit (red count, by how much, submit disabled), sending (`submitting`: submit disabled, reads "Sending…") |
+| `StatusLine` | queued, extracting, verifying, synthesising ("checking…", with "N of M claims done" when both are known), done ("checked"), failed ("could not finish"); queued after a snag (`retry`: "Hit a snag, trying again at <time> (attempt N)", or "… trying again now …"); not a live region (`announce={false}`, for a page that announces progress itself) |
+| `ClaimCard` | each claim state; with a "show in the article" link, or without when the claim has no mark; once its votes are in, a native `<details>` "Show the K votes" listing each vote (verdict, self confidence, reasoning, model · prompt; a failed vote with its error type), left out with `showVotes={false}`; selected (`selected`: the box in `--stamp-ink` at ink weight, for the card the URL hash names); focusable by script (`tabIndex={-1}`) |
 | `UnplacedClaimNote` | no span; pushed out by an overlap |
 | `SummaryBox` | the report summary |
 | `Stamp` | CHECKED; PARTLY CHECKED · N CLAIMS FAILED; COULD NOT FINISH; nothing before `done` or `failed` |
-| `ProofLayout` | paragraphs with their margin notes beside them from 1024px, stacked under them below; unplaced claims after the text |
+| `ProofLayout` | paragraphs with their margin notes beside them from 1024px, stacked under them below; unplaced claims after the text; drawing in every mark (`animateIn`) or only the marks of the claim ids in `animateIds` (the verdicts that arrived live) |
 
 The tally's accessible name always states the count in words (N = votes with the claim's verdict, K = all votes, F = failed votes): "N of K votes say <verdict>", plus ", F failed" when F > 0, plus ", no majority" when N is not more than half of the ok votes; "all K votes failed"; "votes not in yet" for a pending claim.
 
@@ -183,11 +183,12 @@ The tally's accessible name always states the count in words (N = votes with the
 
 ## Accessibility
 
-- Every interactive element is a native `<button>`, `<a href>`, or `<textarea>`, with a `<label>` or an accessible name.
+- Every interactive element is a native `<button>`, `<a href>`, `<textarea>`, or `<details>` `<summary>`, with a `<label>` or an accessible name.
 - Tab order is DOM order, which follows reading order: a paragraph's marks, then its margin notes, then the next paragraph.
 - Every focusable element shows a solid 3px `--stamp-ink` outline with a 4px offset (it meets 3:1).
 - Touch targets are at least 44px tall; inline marks are the one exception.
 - Hand drawn shapes are `aria-hidden`; the words beside them carry the meaning.
-- The status line is a polite live region (`role="status"`).
+- The status line is a polite live region (`role="status"`). The result page (`/check/:id`) turns that off and owns one hidden polite region instead: each status change at once, progress at most once every 5 s, never single verdicts.
+- Following a mark's link moves focus to its claim card, and the card's link moves it back to the mark.
 - Article text is shown with React's default escaping, never as raw HTML.
 - Every component state on `/design` has zero axe violations, in jsdom (paper theme) and in Chromium (both themes).

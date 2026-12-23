@@ -145,6 +145,29 @@ function PasteBoxDemo({ initial, maxChars }: { initial: string; maxChars: number
 
 const LONG_TEXT = `${SAMPLE_BODY.slice(0, 260)}…`;
 
+/** A fixed local time for the retry wait demo, so the page reads the same on every load. */
+const RETRY_AT = new Date(2026, 11, 23, 15, 4);
+
+/** Votes with the detail a real response carries (spec 0015, AC-20), for the vote list demo. */
+function detailed(c: ClaimView, id: string): ClaimView {
+  return {
+    ...c,
+    id,
+    votes: (c.votes ?? []).map((vote) => ({
+      ...vote,
+      selfConfidence: vote.status === "ok" ? 0.9 - vote.sampleIdx * 0.1 : null,
+      reasoning: vote.status === "ok" ? "Board records and the census table agree with the article." : null,
+      errorType: vote.status === "failed" ? "LLMTimeout" : null,
+      model: "gpt-5.5-mini",
+      promptId: "verify@v3",
+    })),
+  };
+}
+
+const FIRST_PARAGRAPH = SAMPLE_BODY.split("\n\n")[0] ?? "";
+const FIRST_CLAIMS = SAMPLE_CLAIMS.filter((c) => c.spanEnd !== null && c.spanEnd <= FIRST_PARAGRAPH.length);
+const LIVE_IDS: ReadonlySet<string> = new Set([claim(0).id]);
+
 export function DesignPage() {
   const tokens = useTokenValues(TOKEN_NAMES);
   const [replay, setReplay] = useState(0);
@@ -420,6 +443,16 @@ export function DesignPage() {
           <State title="Over the limit (a 200 character limit for this sample)">
             <PasteBoxDemo initial={LONG_TEXT} maxChars={200} />
           </State>
+          <State title="Sending (submitting)">
+            <PasteBox
+              value={LONG_TEXT}
+              onChange={() => undefined}
+              maxChars={MAX_CHARS}
+              onSubmit={() => undefined}
+              label="Article text, sending"
+              submitting
+            />
+          </State>
         </div>
       </Section>
 
@@ -436,6 +469,15 @@ export function DesignPage() {
           ))}
           <State title="verifying, with counts">
             <StatusLine status="verifying" claimsDone={3} claimsTotal={8} />
+          </State>
+          <State title="queued, hit a snag, trying again at a time (retry)">
+            <StatusLine status="queued" retry={{ attempt: 2, at: RETRY_AT }} />
+          </State>
+          <State title="queued, hit a snag, trying again now (retry)">
+            <StatusLine status="queued" retry={{ attempt: 3, at: null }} />
+          </State>
+          <State title="Not a live region (announce={false})">
+            <StatusLine status="extracting" announce={false} />
           </State>
         </div>
       </Section>
@@ -475,6 +517,20 @@ export function DesignPage() {
         intro="The Harbour Point sample: eight claims, seven marked in the text and one with no span. From 1024px the notes sit beside their paragraph; narrower, they stack under it. Tab order is reading order."
       >
         <ProofLayout body={SAMPLE_BODY} claims={SAMPLE_CLAIMS} />
+        <State title="Drawing in only the verdicts that arrived live (animateIds)">
+          <div className="flex flex-col items-start gap-4">
+            <ProofLayout
+              key={replay}
+              body={FIRST_PARAGRAPH}
+              claims={FIRST_CLAIMS}
+              animateIds={LIVE_IDS}
+              linkMarks={false}
+            />
+            <Button variant="secondary" seedKey="replay-live" onClick={() => setReplay((n) => n + 1)}>
+              Replay the live mark
+            </Button>
+          </div>
+        </State>
       </Section>
 
       <Section
@@ -486,6 +542,17 @@ export function DesignPage() {
           {SAMPLE_CLAIMS.map((c) => (
             <ClaimCard key={c.id} claim={c} placed={placed.has(c.id)} />
           ))}
+        </div>
+        <div className="grid gap-6 wide:grid-cols-2">
+          <State title="Selected (the URL hash names it)">
+            <ClaimCard claim={{ ...claim(2), id: "selected-demo" }} placed={false} selected headingLevel={4} />
+          </State>
+          <State title="With each vote's detail (open the list)">
+            <ClaimCard claim={detailed(claim(1), "votes-demo")} placed={false} headingLevel={4} />
+          </State>
+          <State title="Without the vote list (showVotes={false})">
+            <ClaimCard claim={{ ...claim(0), id: "no-votes-demo" }} placed={false} showVotes={false} headingLevel={4} />
+          </State>
         </div>
       </Section>
 
