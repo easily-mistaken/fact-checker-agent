@@ -411,13 +411,14 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
               );
             })}
           </fieldset>
-          <div className="grid gap-5 wide:grid-cols-2">
+          <div className="grid items-start gap-4 wide:grid-cols-2">
             {listed.map((claim) => (
               <ClaimCard
                 key={claim.id}
                 claim={claim}
                 placed={!unplaced.has(claim.id)}
                 selected={target === claimAnchor(claim.id)}
+                compact={claimState(claim.status, claim.verdict) === "supported"}
               />
             ))}
           </div>

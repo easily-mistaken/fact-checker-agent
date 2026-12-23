@@ -393,6 +393,11 @@ describe("claim cards and click to claim (AC-20, AC-21)", () => {
     renderAt(PATH, { submitted: submitted(resource("verifying", { claims: MIXED_CLAIMS }), true) });
     await screen.findByRole("region", { name: /^Claims \(/ });
     const card = document.getElementById(`claim-${MIXED_CLAIMS[1]?.id}`) as HTMLElement;
+    // A supported claim is a compact row: open it, then its votes.
+    const row = card.querySelector("details") as HTMLDetailsElement;
+    expect(row.open).toBe(false);
+    await userEvent.click(within(card).getByText(MIXED_CLAIMS[1]?.text ?? ""));
+    expect(row.open).toBe(true);
     const summary = within(card).getByText("Show the 3 votes");
     await userEvent.click(summary);
     const details = summary.closest("details") as HTMLDetailsElement;
@@ -403,7 +408,8 @@ describe("claim cards and click to claim (AC-20, AC-21)", () => {
     expect(within(card).getByText("Vote 3: failed (LLMTimeout)")).toBeInTheDocument();
     emit("snapshot", resource("verifying", { claims: MIXED_CLAIMS }), 3);
     emit("claim", DONE_CLAIMS[4], 4);
-    expect(document.getElementById(`claim-${MIXED_CLAIMS[1]?.id}`)?.querySelector("details")?.open).toBe(true);
+    const after = document.getElementById(`claim-${MIXED_CLAIMS[1]?.id}`) as HTMLElement;
+    expect([...after.querySelectorAll("details")].map((d) => d.open)).toEqual([true, true]);
   });
 
   it("focuses and selects a claim's card when its mark is clicked, and goes back from the card", async () => {
