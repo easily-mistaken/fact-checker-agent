@@ -31,7 +31,7 @@ This spec sets up the frontend and its visual language. The look is "the editor'
   - `VerdictLabel` (verdict word, claim number, `pending` and `failed` too);
   - `MarginNote` (sign, label, tally, the confidence word, handwritten note);
   - `ClaimCard` (the claim's `text`, label, tally, confidence word, note, a "show in the article" link);
-  - `UnplacedClaimNote` (a claim with no span, or one pushed out by an overlap);
+  - `UnplacedClaimNote` (a claim with no span, or one whose every word belongs to a shorter claim);
   - `SummaryBox`;
   - `Stamp` (`CHECKED`, `PARTLY CHECKED · N CLAIMS FAILED`, `COULD NOT FINISH`; `failedClaims` defaults to 0, and nothing shows before `done` or `failed`);
   - `ProofLayout` (article paragraphs, each followed in the DOM by its margin notes, placed side by side with CSS grid).
@@ -54,7 +54,7 @@ This spec sets up the frontend and its visual language. The look is "the editor'
 - **AC-16**: The Docker image builds the frontend in a Node 24 stage (pnpm through Corepack, the lockfile installed with `--frozen-lockfile`) and copies only `web/dist` into the Python image at `/app/web/dist`, owned by the `app` user; there is no Node at runtime. `.dockerignore` excludes `web/node_modules` and `web/dist`. The image sets `FACTCHECK_API__HOST=0.0.0.0` (needed inside a container), `EXPOSE 8000`, and `CMD ["factcheck", "serve"]`, and the docs say to run it with `-p 127.0.0.1:8000:8000`, so only your machine can reach it.
 - **AC-17**: In development, `pnpm --dir web dev` runs Vite with a proxy for `/articles` and `/health` to `http://127.0.0.1:8000`, so the frontend talks to a running `factcheck serve` with no CORS.
 - **AC-18**: One Playwright smoke test opens the built `/design` page in headless Chromium and checks: axe finds nothing with `colorScheme` set to light and to dark, and the computed `--paper` differs between them; with `reducedMotion: "reduce"`, `document.getAnimations()` is empty; at a 360px wide viewport the page does not scroll sideways (`scrollWidth <= clientWidth`); a focused button shows a solid outline at least 3px wide; and a mark set to wrap has two or more client rectangles (it follows both lines).
-- **AC-19**: `segmentArticle(body, claims)`, a pure function in `web/src/lib/segments.ts`, cuts the article into paragraphs (split on blank lines) and each paragraph into plain and marked pieces from each claim's `[span_start, span_end)`. A claim belongs to the paragraph where its span starts; when two spans overlap, the one that starts first keeps its mark and the other goes to the unplaced list with the claims that have no span. Joining the pieces gives the body back exactly (a test checks this, overlaps included).
+- **AC-19**: `segmentArticle(body, claims)`, a pure function in `web/src/lib/segments.ts`, cuts the article into paragraphs (split on blank lines) and each paragraph into plain and marked pieces from each claim's `[span_start, span_end)`. A claim belongs to the paragraph where its span starts, and a span that runs past its paragraph is marked only to the paragraph's end. When spans overlap, each character goes to the shortest span that covers it (then the lower `idx`), so a claim nested in a wider one keeps its own words and the wider claim marks the rest, in one or more pieces: "born in Warsaw" (supported) inside "born in Warsaw in 1869" (refuted) leaves "in 1869" marked refuted. A claim's first piece carries its `mark-<id>` anchor and full label; later pieces read "continued". Whitespace at a piece's edges stays plain. A claim left with no characters of its own (the same span as a lower `idx` claim) goes to the unplaced list with the claims that have no span. Joining the pieces gives the body back exactly (a test checks this, overlaps included). (Amended 2026-12-23: the first rule, "the span that starts first keeps its mark", sent a refuted claim nested in a supported one to the unplaced list, so a wrong year or name showed no mark in the text.)
 
 ## Decision
 
@@ -141,7 +141,7 @@ Type: print `Newsreader` (article 20px / 1.7, headings 600, h1 54px, h2 36px, bo
 | Margin note, claim card | the confidence word | `ClaimOut.confidence` (`high`, `medium`, `low`), shown only when set |
 | Claim card | the claim | `ClaimOut.text` (not `quote`) |
 | Margin note | the note text | `ClaimOut.justification`; `pending` shows "checking…"; `failed` shows "couldn't check this one" |
-| Unplaced claim | when to use it | `ClaimOut.span_start` is null, or `segmentArticle` pushed it out by an overlap |
+| Unplaced claim | when to use it | `ClaimOut.span_start` is null, or `segmentArticle` left it no characters (every word belongs to a shorter claim) |
 | Status line | the status and claims done | `ArticleResource.status`; when `ArticleResource.totals` is set, done = `supported + refuted + unverifiable + failed` and total = done + `pending`; when it is null, neither is passed |
 | Stamp | which stamp | `status == "failed"` → COULD NOT FINISH; `done` and `failedClaims > 0` → PARTLY CHECKED · N CLAIMS FAILED; `done` otherwise → CHECKED; `failedClaims` = `ArticleResource.totals.failed`, 0 when `totals` is null |
 | Summary box | the summary | `ArticleResource.report.summary` |
@@ -175,7 +175,7 @@ Type: print `Newsreader` (article 20px / 1.7, headings 600, h1 54px, h2 36px, bo
 - Missing build: `factcheck serve` with no `web/dist` starts, warns once, the API works, and `/` returns the 404 JSON, verifies **AC-14**, **AC-15**
 - Keyboard: tabbing through `/design` reaches every control in reading order with a visible ring, and axe finds nothing in either theme, verifies **AC-8**, **AC-9**
 - Browser smoke: both themes clean under axe, no animations with reduced motion, no sideways scroll at 360px, a solid focus ring, a mark across two lines, verifies **AC-9**, **AC-10**, **AC-11**, **AC-18**
-- Segments: overlapping spans keep the first mark and move the second claim to unplaced, and the pieces join back to the body, verifies **AC-19**
+- Segments: a nested claim keeps its own words and splits the wider claim around it, crossing spans give the overlap to the shorter one, a claim with the same span as a lower `idx` claim goes to unplaced, and the pieces join back to the body, verifies **AC-19**
 - API misses: `GET /articles/abc/extra` and `GET /design` with `Accept: application/json` return 404 JSON, `POST /design` returns 405, verifies **AC-14**
 - Auth/permission: not applicable (no users); a raw `/assets/%2e%2e/pyproject.toml` returns 404, never the file, verifies **AC-14**
 
