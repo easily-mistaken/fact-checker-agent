@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -508,5 +508,57 @@ describe("edges (spec 0015 AC-10, AC-16, AC-18, AC-21, AC-24)", () => {
     expect(pageTitle("done", null)).toBe("Checked · factcheck");
     expect(pageTitle("done", { ...totals, failed: 1 })).toBe("Partly checked · factcheck");
     expect(pageTitle("failed", totals)).toBe("Could not finish · factcheck");
+  });
+});
+
+describe("review fixes (spec 0015 AC-18, AC-21)", () => {
+  it("keeps waiting for a hash target while the claims are unknown, then focuses it", async () => {
+    // covers: AC-21 (a direct visit selects the card once it renders, after the snapshot)
+    const id = DONE_CLAIMS[2]?.id ?? "";
+    mockFetch({ [GET]: pending() });
+    renderAt(`${PATH}#claim-${id}`, { submitted: submitted(resource("queued"), true) });
+    await screen.findByRole("region", { name: "The article" });
+    emit("snapshot", resource("verifying", { claims: DONE_CLAIMS }), 2);
+    const card = document.getElementById(`claim-${id}`) as HTMLElement;
+    await vi.waitFor(() => expect(document.activeElement).toBe(card));
+  });
+
+  it("stops waiting once the claims are known, so a stale hash never pulls focus later", async () => {
+    // covers: AC-21 (a hash that names no element changes nothing)
+    const late = DONE_CLAIMS[4]?.id ?? "";
+    mockFetch({ [GET]: pending() });
+    renderAt(`${PATH}#claim-${late}`, {
+      submitted: submitted(resource("verifying", { claims: DONE_CLAIMS.slice(0, 4) }), true),
+    });
+    await screen.findByRole("region", { name: /^Claims \(/ });
+    const before = document.activeElement;
+    emit("snapshot", resource("verifying", { claims: DONE_CLAIMS }), 2);
+    expect(document.getElementById(`claim-${late}`)).not.toBeNull();
+    expect(document.activeElement).toBe(before);
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("aborts an unanswered retry when you leave the page, without an error", async () => {
+    // covers: AC-18 (the retry request), and the page's abort on unmount
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method ?? "GET") === "GET") {
+          return new Response(JSON.stringify(FAILED), { status: 200 });
+        }
+        const signal = init?.signal as AbortSignal;
+        signals.push(signal);
+        return new Promise<Response>((_, reject) => {
+          signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+      }),
+    );
+    renderAt(`/check/${FAILED_ID}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(signals).toHaveLength(1);
+    cleanup();
+    expect(signals[0]?.aborted).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0)); // let the rejection settle; an unhandled one fails the run
   });
 });

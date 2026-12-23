@@ -75,7 +75,11 @@ export function foldEvent(state: ResultState, message: StreamMessage): ResultSta
   }
 }
 
-/** Replace the whole resource (start, end, poll, retry), keeping which marks arrived live. */
+/**
+ * Replace the whole resource (the settling read after `end`, or a poll), keeping which marks arrived live.
+ * `lastSeq` stays as it is: both callers run only while no stream is open, and the next stream starts
+ * with a snapshot that resets it. A retry goes through `startState` instead, which resets everything.
+ */
 export function replaceResource(state: ResultState, resource: ArticleResource): ResultState {
   return { ...state, resource };
 }

@@ -32,7 +32,11 @@ export function isFinal(status: ArticleResource["status"]): boolean {
   return status === "done" || status === "failed";
 }
 
-/** The wait before reopening after `failures` refusals in a row (1 or more). */
+/**
+ * The wait before reopening after `failures` refusals in a row (1 or more). This is AC-13's ladder:
+ * 5, 10, then 20 s, so the reopen after the third refusal (the one that starts polling) still waits
+ * 20 s, and every reopen after that, while polling, waits `STREAM_RETRY_WHILE_POLLING_MS`.
+ */
 export function reopenDelay(failures: number, polling: boolean): number {
   if (polling && failures > FAILURES_BEFORE_POLL) {
     return STREAM_RETRY_WHILE_POLLING_MS;

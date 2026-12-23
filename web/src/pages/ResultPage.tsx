@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Button } from "../components/Button";
 import { ClaimCard } from "../components/ClaimCard";
@@ -180,35 +180,49 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
   const unplaced = useMemo(() => new Set(segmentArticle(body, shown).unplaced), [body, shown]);
   const showList = shown.length > 0;
 
-  const target = useHashTarget(shown);
+  // The claims are known once extraction has listed them, or the article has ended without them.
+  const target = useHashTarget(shown, claims !== null || status === "done" || status === "failed");
   const retryWait = useRetryWait(resource);
   const announcement = useAnnouncer(status, totals, error?.type ?? null);
 
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const retryAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => retryAbort.current?.abort(), []);
 
   const tryAgain = useCallback(async () => {
+    retryAbort.current?.abort();
+    const abort = new AbortController();
+    retryAbort.current = abort;
+    const { signal } = abort;
     setRetrying(true);
     setRetryError(null);
-    const result = await retryArticle(id);
-    if (result.ok) {
-      setRetrying(false);
-      restart(result.data);
-      return;
-    }
-    if (result.kind === "http" && result.status === 409) {
-      // No longer failed (retried elsewhere, say): start again from what is stored now.
-      const current = await getArticle(id);
-      setRetrying(false);
-      if (current.ok) {
-        restart(current.data);
-      } else {
-        setRetryError(failureText(current));
+    try {
+      const result = await retryArticle(id, signal);
+      if (result.ok) {
+        setRetrying(false);
+        restart(result.data);
+        return;
       }
-      return;
+      if (result.kind === "http" && result.status === 409) {
+        // No longer failed (retried elsewhere, say): start again from what is stored now.
+        const current = await getArticle(id, signal);
+        setRetrying(false);
+        if (current.ok) {
+          restart(current.data);
+        } else {
+          setRetryError(failureText(current));
+        }
+        return;
+      }
+      setRetrying(false);
+      setRetryError(failureText(result));
+    } catch (error) {
+      if (!signal.aborted) {
+        throw error;
+      }
+      // The page went away mid retry (the only abort): nothing is left to update.
     }
-    setRetrying(false);
-    setRetryError(failureText(result));
   }, [id, restart]);
 
   return (

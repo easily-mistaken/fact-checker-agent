@@ -387,7 +387,8 @@ def openapi_document() -> dict[str, Any]:
     """The API's OpenAPI document, plus the stream's event schemas, which the frontend's types come from.
 
     `factcheck openapi` prints it and `create_app` serves it, so `web/openapi.json` and `/openapi.json`
-    always agree (spec 0015, AC-2, AC-3).
+    always agree (spec 0015, AC-2, AC-3). It reads `router.routes`, so a path operation added straight
+    to the app instead of to `router` would be missing from both: add every route to `router`.
     """
     document = get_openapi(title=TITLE, version=OPENAPI_VERSION, summary=SUMMARY, routes=router.routes)
     _, defs = models_json_schema(
