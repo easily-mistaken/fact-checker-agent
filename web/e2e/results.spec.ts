@@ -91,6 +91,10 @@ test("paste an article, watch it get checked live, and read the result", async (
     await expect(proof(page).locator(`#mark-${claim.id}`)).toHaveAttribute("data-state", claim.verdict ?? "");
   }
   await expect(page.getByRole("region", { name: "Claims not marked in the text" })).toContainText(unplaced?.text ?? "");
+  // A finished check opens its claim list on the refuted claims; All lists every one.
+  const refuted = DONE_CLAIMS.filter((c) => c.verdict === "refuted");
+  await expect(claimList(page).locator("article")).toHaveCount(refuted.length);
+  await page.getByRole("button", { name: `All ${DONE_CLAIMS.length}` }).click();
   await expect(claimList(page).locator("article")).toHaveCount(DONE_CLAIMS.length);
   await expect(page).toHaveTitle("Checked · factcheck");
 });

@@ -21,7 +21,7 @@ import { segmentArticle } from "../lib/segments";
 import { articleTitle } from "../lib/title";
 import { useArticleStream } from "../lib/useArticleStream";
 import { useHashTarget } from "../lib/useHashTarget";
-import { claimAnchor, claimState, markAnchor, type Verdict } from "../lib/verdict";
+import { type ClaimState, type ClaimView, claimAnchor, claimState, markAnchor, type Verdict } from "../lib/verdict";
 import type { CheckRouteState } from "./HomePage";
 import { NotFoundPage } from "./NotFoundPage";
 import { AlertLine, PageNote } from "./PageNote";
@@ -132,6 +132,48 @@ function ResultLoader({ id }: { id: string }) {
   }
 }
 
+/** A category of the claim list: one claim state, or every claim. */
+type Category = ClaimState | "all";
+
+const CATEGORIES: readonly Category[] = ["supported", "refuted", "unverifiable", "pending", "failed", "all"];
+/** Shown even at 0, so the three verdicts always read the same; the others appear only when present. */
+const ALWAYS_SHOWN = new Set<Category>(["supported", "refuted", "unverifiable"]);
+const CATEGORY_NAME: Record<Category, string> = {
+  supported: "Supported",
+  refuted: "Refuted",
+  unverifiable: "Unverifiable",
+  pending: "Checking",
+  failed: "Couldn't check",
+  all: "All",
+};
+const COUNT_TONE: Record<Category, string> = {
+  supported: "text-supported",
+  refuted: "text-refuted",
+  unverifiable: "text-graphite",
+  pending: "text-graphite",
+  failed: "text-graphite",
+  all: "text-graphite",
+};
+
+function countStates(claims: readonly ClaimView[]): Record<ClaimState, number> {
+  const counts: Record<ClaimState, number> = { supported: 0, refuted: 0, unverifiable: 0, pending: 0, failed: 0 };
+  for (const claim of claims) {
+    counts[claimState(claim.status, claim.verdict)] += 1;
+  }
+  return counts;
+}
+
+/** The category the list opens on before you pick one. */
+export function autoCategory(status: ArticleResource["status"], counts: Record<ClaimState, number>): Category {
+  if (status !== "done") {
+    return "all";
+  }
+  if (counts.refuted > 0) {
+    return "refuted";
+  }
+  return counts.unverifiable > 0 ? "unverifiable" : "all";
+}
+
 /** The wait before a retried article runs again (AC-16), switching to "now" when the time passes. */
 function useRetryWait(resource: ArticleResource): RetryWait | null {
   const { status, attempts, next_attempt_at } = resource;
@@ -183,15 +225,22 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
   const unplaced = useMemo(() => new Set(segmentArticle(body, shown).unplaced), [body, shown]);
   const showList = shown.length > 0;
 
-  // A verdict picked from the summary's counts narrows the claim list, and moves you to it.
-  const [filter, setFilter] = useState<Verdict | null>(null);
+  // The claim list shows one category at a time. Until you pick one, a finished check opens on what an
+  // editor acts on (refuted, else unverifiable); a check still running shows them all as they land.
+  const counts = useMemo(() => countStates(shown), [shown]);
+  const [picked, setPicked] = useState<Category | null>(null);
+  const category: Category = picked ?? autoCategory(status, counts);
+  const listed = category === "all" ? shown : shown.filter((c) => claimState(c.status, c.verdict) === category);
   const [jump, setJump] = useState(0);
   const claimsHeading = useRef<HTMLHeadingElement>(null);
-  const listed = filter === null ? shown : shown.filter((c) => claimState(c.status, c.verdict) === filter);
-  const pickVerdict = useCallback((verdict: Verdict) => {
-    setFilter((current) => (current === verdict ? null : verdict));
-    setJump((n) => n + 1);
-  }, []);
+  // A count in the summary picks its category (pressed again, all of them) and moves you to the list.
+  const pickVerdict = useCallback(
+    (verdict: Verdict) => {
+      setPicked(category === verdict ? "all" : verdict);
+      setJump((n) => n + 1);
+    },
+    [category],
+  );
   useEffect(() => {
     if (jump > 0) {
       claimsHeading.current?.focus();
@@ -203,6 +252,37 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
   const target = useHashTarget(shown, claims !== null || status === "done" || status === "failed");
   // "Show in the article" points the hash at a claim's mark: that claim stands out in the proof.
   const selectedId = shown.find((c) => target === markAnchor(c.id))?.id ?? null;
+
+  // A mark's link names a card in another category: open that category, then move to the card.
+  const followed = useRef("");
+  const [reveal, setReveal] = useState<string | null>(null);
+  useEffect(() => {
+    if (target === followed.current) {
+      return;
+    }
+    const claim = shown.find((c) => target === claimAnchor(c.id));
+    if (claim === undefined) {
+      return; // not a card, or its claim is not known yet: look again when the claims change
+    }
+    followed.current = target;
+    const state = claimState(claim.status, claim.verdict);
+    if (category !== "all" && category !== state) {
+      setPicked(state);
+      setReveal(claim.id);
+    }
+  }, [target, shown, category]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `listed` is the trigger: the card has rendered
+  useEffect(() => {
+    if (reveal === null) {
+      return;
+    }
+    const card = document.getElementById(claimAnchor(reveal));
+    if (card !== null) {
+      setReveal(null);
+      card.scrollIntoView?.();
+      card.focus({ preventScroll: true });
+    }
+  }, [reveal, listed]);
   const retryWait = useRetryWait(resource);
   const announcement = useAnnouncer(status, totals, error?.type ?? null);
 
@@ -291,7 +371,11 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
       )}
 
       {status === "done" && report !== null && (
-        <SummaryBox summary={report.summary} filter={filter} onFilter={showList ? pickVerdict : undefined} />
+        <SummaryBox
+          summary={report.summary}
+          filter={category === "all" || category === "pending" || category === "failed" ? null : category}
+          onFilter={showList ? pickVerdict : undefined}
+        />
       )}
 
       <section aria-label="The article">
@@ -306,19 +390,28 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
 
       {showList && (
         <section aria-labelledby="result-claims" className="flex flex-col gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 id="result-claims" ref={claimsHeading} tabIndex={-1} className="m-0 scroll-mt-6 text-h2">
-              {filter === null
-                ? `Claims (${shown.length})`
-                : `${filter[0]?.toUpperCase()}${filter.slice(1)} claims (${listed.length} of ${shown.length})`}
-            </h2>
-            {filter !== null && (
-              <Button variant="secondary" seedKey="claims-show-all" onClick={() => setFilter(null)}>
-                Show all claims
-              </Button>
-            )}
-          </div>
-          <div className="flex flex-col gap-5">
+          <h2 id="result-claims" ref={claimsHeading} tabIndex={-1} className="m-0 scroll-mt-6 text-h2">
+            {`Claims (${shown.length})`}
+          </h2>
+          <fieldset className="m-0 flex min-w-0 flex-wrap gap-3 border-0 p-0">
+            <legend className="visually-hidden">Show claims by verdict</legend>
+            {CATEGORIES.filter((c) => c === "all" || ALWAYS_SHOWN.has(c) || counts[c] > 0).map((c) => {
+              const count = c === "all" ? shown.length : counts[c];
+              return (
+                <Button
+                  key={c}
+                  variant={c === category ? "primary" : "secondary"}
+                  seedKey={`claims-${c}`}
+                  aria-pressed={c === category}
+                  disabled={count === 0}
+                  onClick={() => setPicked(c)}
+                >
+                  {CATEGORY_NAME[c]} <span className={count === 0 ? undefined : COUNT_TONE[c]}>{count}</span>
+                </Button>
+              );
+            })}
+          </fieldset>
+          <div className="grid gap-5 wide:grid-cols-2">
             {listed.map((claim) => (
               <ClaimCard
                 key={claim.id}
