@@ -151,6 +151,7 @@ Marks wrap a claim's span text in plain CSS (`web/src/styles/marks.css`). The te
 - A claim whose status is `verified` but whose verdict is null shows as `failed`.
 - Each mark carries a visually hidden label, such as "supported claim 2", that is read aloud but never copied with the text.
 - With an `href` a mark is an in page link to its claim card (`#claim-<id>`) and is focusable; without one it is a plain span.
+- "Show in the article" selects its claim: every piece of its mark gets a stamp ink box (`data-selected`, a box shadow so the focus ring stays the global rule's), and its margin note opens with the same box, opening a supported group around it if needed.
 - When spans overlap, each word goes to the shortest claim that covers it, so a claim nested in a wider one keeps its words and the wider claim marks the rest (in one or more pieces; only the first carries its anchor, the rest read "continued"). A claim left with no words of its own (the same span as a lower numbered claim) becomes an unplaced claim.
 
 ## Components

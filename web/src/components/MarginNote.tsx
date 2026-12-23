@@ -16,6 +16,8 @@ export interface MarginNoteProps {
   claim: ClaimView;
   /** Fold the confidence and note under a one line summary. */
   foldable?: boolean;
+  /** The claim a "Show in the article" link points at: opened and boxed in stamp ink. */
+  selected?: boolean;
   className?: string;
 }
 
@@ -26,7 +28,7 @@ export function opensByDefault(state: ClaimState): boolean {
 
 const SIGN_TONE: Record<Sign, Tone> = { check: "supported", cross: "refuted", question: "graphite" };
 
-export function MarginNote({ claim, foldable = false, className }: MarginNoteProps) {
+export function MarginNote({ claim, foldable = false, selected = false, className }: MarginNoteProps) {
   const state = claimState(claim.status, claim.verdict);
   const sign = signFor(state);
   const note = noteFor(state, claim.justification);
@@ -54,7 +56,8 @@ export function MarginNote({ claim, foldable = false, className }: MarginNotePro
       <details
         className={cn("margin-fold flex flex-col gap-1", className)}
         data-state={state}
-        open={opensByDefault(state)}
+        data-selected={selected ? "" : undefined}
+        open={selected || opensByDefault(state)}
       >
         <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-1.5">
           <span aria-hidden="true" className="fold-mark font-record text-label text-graphite">

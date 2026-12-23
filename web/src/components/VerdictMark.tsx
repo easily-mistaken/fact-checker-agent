@@ -18,6 +18,8 @@ export interface VerdictMarkProps {
   id?: string;
   /** A later piece of a claim already marked earlier in the text (its label says "continued"). */
   continued?: boolean;
+  /** The claim a "Show in the article" link points at: drawn with a stamp ink box. */
+  selected?: boolean;
   children: ReactNode;
 }
 
@@ -28,6 +30,7 @@ export function VerdictMark({
   animateIn = false,
   id,
   continued = false,
+  selected = false,
   children,
 }: VerdictMarkProps) {
   const className = `mark mark-${state}`;
@@ -35,16 +38,17 @@ export function VerdictMark({
     <span className="visually-hidden">{`${state} claim ${claimNumber}${continued ? ", continued" : ""}: `}</span>
   );
   const animate = animateIn ? "" : undefined;
+  const chosen = selected ? "" : undefined;
   if (href !== undefined) {
     return (
-      <a href={href} id={id} className={className} data-state={state} data-animate-in={animate}>
+      <a href={href} id={id} className={className} data-state={state} data-animate-in={animate} data-selected={chosen}>
         {label}
         {children}
       </a>
     );
   }
   return (
-    <span id={id} className={className} data-state={state} data-animate-in={animate}>
+    <span id={id} className={className} data-state={state} data-animate-in={animate} data-selected={chosen}>
       {label}
       {children}
     </span>

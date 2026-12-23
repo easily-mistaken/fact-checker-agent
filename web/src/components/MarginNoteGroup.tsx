@@ -37,17 +37,23 @@ export function foldRuns(claims: readonly ClaimView[]): NoteSlot[] {
 
 export interface MarginNoteGroupProps {
   claims: readonly ClaimView[];
+  /** A claim in the run that a "Show in the article" link points at: the group opens to show it. */
+  selectedId?: string | null;
   className?: string;
 }
 
-export function MarginNoteGroup({ claims, className }: MarginNoteGroupProps) {
+export function MarginNoteGroup({ claims, selectedId = null, className }: MarginNoteGroupProps) {
   const numbers = claims
     .map(claimNumber)
     .sort((a, b) => a - b)
     .join(", ");
   const key = claims.map((c) => c.id).join(":");
   return (
-    <details className={cn("margin-fold flex flex-col gap-1", className)} data-state="supported">
+    <details
+      className={cn("margin-fold flex flex-col gap-1", className)}
+      data-state="supported"
+      open={claims.some((c) => c.id === selectedId)}
+    >
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-x-1.5">
         <span aria-hidden="true" className="fold-mark font-record text-label text-graphite">
           ▸
@@ -59,7 +65,7 @@ export function MarginNoteGroup({ claims, className }: MarginNoteGroupProps) {
       </summary>
       <div className="flex flex-col gap-1 border-rule border-l ps-3">
         {claims.map((claim) => (
-          <MarginNote key={claim.id} claim={claim} foldable />
+          <MarginNote key={claim.id} claim={claim} foldable selected={claim.id === selectedId} />
         ))}
       </div>
     </details>

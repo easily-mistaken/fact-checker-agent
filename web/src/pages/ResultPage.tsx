@@ -21,7 +21,7 @@ import { segmentArticle } from "../lib/segments";
 import { articleTitle } from "../lib/title";
 import { useArticleStream } from "../lib/useArticleStream";
 import { useHashTarget } from "../lib/useHashTarget";
-import { claimAnchor, claimState, type Verdict } from "../lib/verdict";
+import { claimAnchor, claimState, markAnchor, type Verdict } from "../lib/verdict";
 import type { CheckRouteState } from "./HomePage";
 import { NotFoundPage } from "./NotFoundPage";
 import { AlertLine, PageNote } from "./PageNote";
@@ -201,6 +201,8 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
 
   // The claims are known once extraction has listed them, or the article has ended without them.
   const target = useHashTarget(shown, claims !== null || status === "done" || status === "failed");
+  // "Show in the article" points the hash at a claim's mark: that claim stands out in the proof.
+  const selectedId = shown.find((c) => target === markAnchor(c.id))?.id ?? null;
   const retryWait = useRetryWait(resource);
   const announcement = useAnnouncer(status, totals, error?.type ?? null);
 
@@ -293,7 +295,13 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
       )}
 
       <section aria-label="The article">
-        <ProofLayout body={body} claims={shown} linkMarks={showList} animateIds={state.liveIds} />
+        <ProofLayout
+          body={body}
+          claims={shown}
+          linkMarks={showList}
+          animateIds={state.liveIds}
+          selectedId={selectedId}
+        />
       </section>
 
       {showList && (

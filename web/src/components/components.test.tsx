@@ -445,6 +445,22 @@ describe("ProofLayout (AC-7, AC-8, AC-19)", () => {
     expect(screen.queryByRole("region", { name: "Claims not marked in the text" })).toBeNull();
   });
 
+  it("marks every piece of the selected claim and opens its note, even inside a group", () => {
+    const text = "In 1903 she shared the prize. Then more.";
+    const parts = [
+      claim({ id: "wide", idx: 0, spanStart: 0, spanEnd: text.indexOf(".") }),
+      claim({ id: "mid", idx: 1, spanStart: text.indexOf("she"), spanEnd: text.indexOf(" the prize") }),
+    ];
+    const { container } = render(<ProofLayout body={text} claims={parts} selectedId="wide" />);
+    const marks = [...container.querySelectorAll(".mark")];
+    expect(marks.map((m) => m.hasAttribute("data-selected"))).toEqual([true, false, true]);
+    const group = container.querySelector("details") as HTMLDetailsElement;
+    expect(group.open).toBe(true);
+    const note = container.querySelector("details[data-selected]") as HTMLDetailsElement;
+    expect(note.open).toBe(true);
+    expect(note).toHaveTextContent("supported · claim 1");
+  });
+
   it("keeps the article text whole", () => {
     const { container } = render(<ProofLayout body={body} claims={claims} />);
     const text = [...container.querySelectorAll(".proof-text")]

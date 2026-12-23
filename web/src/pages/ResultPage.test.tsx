@@ -384,7 +384,13 @@ describe("claim cards and click to claim (AC-20, AC-21)", () => {
     expect(document.querySelectorAll("[data-selected]")).toHaveLength(1);
     await userEvent.click(within(card).getByRole("link", { name: /Show in the article/ }));
     await vi.waitFor(() => expect(document.activeElement).toBe(mark));
-    expect(document.querySelectorAll("[data-selected]")).toHaveLength(0);
+    // The claim now stands out in the proof: its mark, and its margin note opened.
+    expect(mark).toHaveAttribute("data-selected");
+    expect(card).not.toHaveAttribute("data-selected");
+    const note = document.querySelector("details[data-selected]") as HTMLDetailsElement;
+    expect(note.open).toBe(true);
+    expect(note).toHaveTextContent(`claim ${(DONE_CLAIMS[2]?.idx ?? 0) + 1}`);
+    expect(document.querySelectorAll("[data-selected]")).toHaveLength(2);
   });
 
   it("selects, scrolls to, and focuses the card a direct visit's hash names, once it renders", async () => {

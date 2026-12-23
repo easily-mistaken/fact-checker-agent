@@ -28,6 +28,18 @@ a.mark {
   border-radius: var(--corner-sm);
 }
 
+/* Land a followed "Show in the article" link with room above it, not flush against the top edge. */
+.mark[id] {
+  scroll-margin-block-start: 30vh;
+}
+
+/* The claim a "Show in the article" link points at: a stamp ink box round every piece of its mark.
+   A box shadow, not an outline, so the focus ring stays the global rule's alone. */
+.mark[data-selected] {
+  box-shadow: 0 0 0 var(--stroke-ink) var(--stamp-ink);
+  border-radius: var(--corner-sm);
+}
+
 a.mark:hover {
   --mark-ground: var(--paper-raised);
   background-color: var(--paper-raised);

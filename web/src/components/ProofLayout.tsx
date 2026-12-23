@@ -24,6 +24,8 @@ export interface ProofLayoutProps {
   animateIds?: ReadonlySet<string>;
   /** Link each mark to its claim card (`#claim-<id>`); off when the page shows no claim list. */
   linkMarks?: boolean;
+  /** The claim a "Show in the article" link points at: every piece of its mark and its note stand out. */
+  selectedId?: string | null;
   className?: string;
 }
 
@@ -33,6 +35,7 @@ export function ProofLayout({
   animateIn = false,
   animateIds,
   linkMarks = true,
+  selectedId = null,
   className,
 }: ProofLayoutProps) {
   const segments = segmentArticle(body, claims);
@@ -68,6 +71,7 @@ export function ProofLayout({
                       key={i}
                       id={linkMarks && piece.first ? markAnchor(claim.id) : undefined}
                       continued={!piece.first}
+                      selected={claim.id === selectedId}
                       state={claimState(claim.status, claim.verdict)}
                       claimNumber={claimNumber(claim)}
                       href={linkMarks ? `#${claimAnchor(claim.id)}` : undefined}
@@ -87,9 +91,13 @@ export function ProofLayout({
                 }),
               ).map((slot) =>
                 slot.kind === "note" ? (
-                  <MarginNote key={slot.claim.id} claim={slot.claim} foldable />
+                  <MarginNote key={slot.claim.id} claim={slot.claim} foldable selected={slot.claim.id === selectedId} />
                 ) : (
-                  <MarginNoteGroup key={slot.claims.map((c) => c.id).join(":")} claims={slot.claims} />
+                  <MarginNoteGroup
+                    key={slot.claims.map((c) => c.id).join(":")}
+                    claims={slot.claims}
+                    selectedId={selectedId}
+                  />
                 ),
               )}
             </div>
