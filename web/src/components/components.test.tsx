@@ -210,6 +210,17 @@ describe("labels, notes, and cards (AC-7)", () => {
     }
   });
 
+  it("keeps the label size beside the verdict colour on labels and buttons", () => {
+    render(
+      <>
+        <VerdictLabel state="refuted" claimNumber={7} />
+        <Button>Check it</Button>
+      </>,
+    );
+    expect(screen.getByText("refuted · claim 7")).toHaveClass("text-label", "text-refuted");
+    expect(screen.getByRole("button", { name: "Check it" })).toHaveClass("text-label", "text-stamp-ink");
+  });
+
   it("folds runs of two or more supported notes, keeping reading order", () => {
     const s1 = claim({ id: "s1" });
     const s2 = claim({ id: "s2" });

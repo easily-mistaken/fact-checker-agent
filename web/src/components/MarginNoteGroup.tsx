@@ -53,8 +53,7 @@ export function MarginNoteGroup({ claims, className }: MarginNoteGroupProps) {
           ▸
         </span>
         <RoughShape shape="check" seedKey={`group:${key}`} width={22} height={22} stroke="ink" tone="supported" />
-        {/* No text-label: VerdictLabel's cn drops it (tailwind-merge reads it as a colour), so match that size. */}
-        <span className="min-w-0 flex-1 font-record font-bold text-supported uppercase">
+        <span className="min-w-0 flex-1 font-record text-label font-bold text-supported uppercase">
           {`${claims.length} supported · claims ${numbers}`}
         </span>
       </summary>
