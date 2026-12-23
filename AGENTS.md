@@ -18,7 +18,7 @@ Skateboard: ship the smallest usable whole first (a CLI that fact checks one art
 
 ```bash
 uv sync                           # install
-uv run factcheck --help           # CLI (ping, extract, verify, run, submit, status, worker, serve, prompts lock, evals check, evals lock, evals run, db upgrade, db current)
+uv run factcheck --help           # CLI (ping, extract, verify, run, submit, status, worker, serve, openapi, prompts lock, evals check, evals lock, evals run, db upgrade, db current)
 uv run factcheck extract article.md # extract claims with spans (--json for JSON, - reads stdin; needs OPENAI_API_KEY)
 uv run factcheck verify article.md # extract, then k votes per claim (--json; exit 1 if any claim failed; needs OPENAI_API_KEY)
 uv run factcheck run article.md   # end to end: extract, verify, then summary (--json adds report + report_error; exit 1 on failed claims or no summary; needs OPENAI_API_KEY)
@@ -32,6 +32,7 @@ uv run factcheck submit article.md # queue an article and print its ID (--json, 
 uv run factcheck status <id>      # stored status, attempts, last error, claim counts, summary (--json)
 uv run factcheck worker           # work queued articles until SIGTERM or Ctrl+C (--once stops when none is claimable; paid; exit 2 bad config or prompt, 1 LLM or store failure)
 uv run factcheck serve            # HTTP API on 127.0.0.1:8000 until SIGTERM (--host, --port, or FACTCHECK_API__*; no LLM calls; run workers beside it; OpenAPI at /docs; exit 2 bad config, 1 store failure)
+uv run factcheck openapi > web/openapi.json   # after an API route or schema change, then pnpm --dir web gen:api (no DB or key)
 uv run factcheck db upgrade       # apply Alembic migrations to FACTCHECK_DATABASE_URL (db current prints the revision; exit 2 bad config, 1 connection/migration failure)
 uv run alembic revision --autogenerate -m "..."  # new migration after editing db/schema.py (alembic.ini holds no URL)
 uv run pytest                     # offline tests (live and chaos tests excluded; db tests skip unless FACTCHECK_TEST_DATABASE_URL is set)
@@ -43,7 +44,8 @@ uv run pyright                    # strict typecheck
 uv run pre-commit install         # once per clone: hooks run ruff + pyright on commit (and Biome + tsc when web/ changes)
 pnpm --dir web install            # frontend deps (Node 24 from web/.nvmrc, pnpm pinned by packageManager)
 pnpm --dir web build              # tsc -b, then vite build into web/dist, which factcheck serve hands out (FACTCHECK_API__WEB_DIR)
-pnpm --dir web dev                # Vite dev server on :5173, proxying /articles and /health to factcheck serve on :8000
+pnpm --dir web dev                # Vite dev server on :5173, proxying /articles and /health to factcheck serve on :8000 (start serve too, or the home page shows "Couldn't reach the server.")
+pnpm --dir web gen:api            # regenerate web/src/lib/api.gen.ts from web/openapi.json (CI fails when it is stale)
 pnpm --dir web test               # Vitest (jsdom): token parity, contrast, colour literals, components, axe, keyboard
 pnpm --dir web test:e2e           # Playwright (Chromium) smoke test on the built page: axe in both themes, motion, widths, focus
 pnpm --dir web check:dist         # fail if web/dist loads anything from another host
@@ -103,7 +105,7 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title/index.md`.
 - [accessibility](.agents/skills/accessibility/): `addyosmani/web-quality-skills`, WCAG 2.2 audits, keyboard and screen reader support
 
 Offer again at fault injection testing (crash/resume, duplicate delivery): crystaldba/postgres-mcp
-Declined: docker/skills@docker-compose-patterns, fastapi/typer@typer, wispbit-ai/skills@sqlalchemy-alembic, wshobson/agents@fastapi-templates, wshobson/agents@python-testing-patterns, wshobson/agents@github-actions-templates, laurigates/claude-plugins@ruff-linting, mattpocock/skills@setup-pre-commit
+Declined: openapi-typescript (no official skill or MCP), docker/skills@docker-compose-patterns, fastapi/typer@typer, wispbit-ai/skills@sqlalchemy-alembic, wshobson/agents@fastapi-templates, wshobson/agents@python-testing-patterns, wshobson/agents@github-actions-templates, laurigates/claude-plugins@ruff-linting, mattpocock/skills@setup-pre-commit
 MCP servers: @playwright/mcp (recommended, Microsoft's official browser MCP, for `/check verify` on the UI), openai-docs (recommended, `claude mcp add --scope user --transport http openai-docs https://developers.openai.com/mcp`), Pyright LSP Claude Code plugin (recommended), crystaldba/postgres-mcp (recommended, held until fault injection testing)
 
 ## Context files
@@ -112,7 +114,7 @@ MCP servers: @playwright/mcp (recommended, Microsoft's official browser MCP, for
 
 - [src/factcheck/worker/AGENTS.md](src/factcheck/worker/AGENTS.md): the resumable pipeline worker (resume from stored rows, failure policy, heartbeat, shutdown)
 - [src/factcheck/api/AGENTS.md](src/factcheck/api/AGENTS.md): the article API (routes, error mapping, body limit, request log, app wiring)
-- [web/AGENTS.md](web/AGENTS.md): the frontend (tokens and design.md, marks, hand drawn shapes, the /design page, the build `factcheck serve` hands out)
+- [web/AGENTS.md](web/AGENTS.md): the frontend (tokens and design.md, marks, hand drawn shapes, the /design page, the paste and live results pages, generated API types, the build `factcheck serve` hands out)
 - [tests/db/chaos/AGENTS.md](tests/db/chaos/AGENTS.md): the fault injection suite (seeded faults, the oracle, duplicate delivery staging, SIGKILL victims)
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._
