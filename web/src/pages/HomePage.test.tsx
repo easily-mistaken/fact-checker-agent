@@ -6,6 +6,7 @@ import { articleTitle } from "../lib/title";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { json, mockFetch, pending } from "../test/fetchMock";
 import { axeViolations, renderAt } from "../test/pages";
+import { EXAMPLES } from "./examples";
 import { SAMPLE_BODY } from "./sample";
 
 /** The heading a check of the sample shows: its name, read from its text. */
@@ -28,6 +29,39 @@ async function paste(text: string) {
   await userEvent.paste(text);
   return box;
 }
+
+describe("example articles", () => {
+  it("fills the paste box with an example and moves focus to it, ready to check", async () => {
+    const fetch = mockFetch(HEALTHY);
+    renderAt("/");
+    const examples = await screen.findByRole("region", { name: "Or try an example" });
+    expect(
+      within(examples)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(EXAMPLES.map((e) => e.title));
+    const everest = EXAMPLES[2];
+    const button = within(examples).getByRole("button", { name: everest?.title });
+    expect(button).toHaveAccessibleDescription(everest?.teaser ?? "");
+    await userEvent.click(button);
+    const box = screen.getByLabelText("Article text");
+    expect(box).toHaveValue(everest?.body);
+    expect(box).toHaveFocus();
+    expect(fetch.count("POST", "/articles")).toBe(0); // filling never submits: Check this article does
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+});
+
+describe("the home page sample", () => {
+  it("shows a claim the checker caught wrong and one it couldn't settle, beside two that hold up", async () => {
+    mockFetch(HEALTHY);
+    renderAt("/");
+    const sample = await screen.findByRole("region", { name: "A proof, marked up" });
+    const states = [...sample.querySelectorAll(".mark")].map((m) => m.getAttribute("data-state"));
+    expect(states).toEqual(["supported", "supported", "refuted", "unverifiable"]);
+    expect(within(sample).getByText(/Minutes put the final cost at £14 million/)).toBeVisible();
+  });
+});
 
 describe("the home page (AC-5)", () => {
   it("shows the headline, the intro, the paste box, then the sample, and no CLI card", async () => {

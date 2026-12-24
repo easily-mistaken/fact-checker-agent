@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../components/Button";
 import { PasteBox } from "../components/PasteBox";
@@ -12,17 +12,20 @@ import {
   type SubmittedArticle,
   submitArticle,
 } from "../lib/api";
+import { EXAMPLES, type ExampleArticle } from "./examples";
 import { AlertLine } from "./PageNote";
 import { SAMPLE_BODY, SAMPLE_CLAIMS } from "./sample";
 
 /**
  * `/` (spec 0015, AC-5 to AC-7): what the tool does, the paste box, and a taste of the proof on the
  * sample. The paste box waits for `GET /health`, which gives the article size limit. Submitting goes to
- * `/check/<id>`; a refused submit keeps the text and says why.
+ * `/check/<id>`; a refused submit keeps the text and says why. Example articles fill the paste box in one
+ * click, so you can see a check work without finding an article first.
  */
 
-const FIRST_PARAGRAPH = SAMPLE_BODY.split("\n\n")[0] ?? "";
-const FIRST_CLAIMS = SAMPLE_CLAIMS.filter((c) => c.spanEnd !== null && c.spanEnd <= FIRST_PARAGRAPH.length);
+// The sample's first two paragraphs: two claims that hold up, one it caught wrong, and one it couldn't settle.
+const SAMPLE_EXCERPT = SAMPLE_BODY.split("\n\n").slice(0, 2).join("\n\n");
+const EXCERPT_CLAIMS = SAMPLE_CLAIMS.filter((c) => c.spanEnd !== null && c.spanEnd <= SAMPLE_EXCERPT.length);
 
 type HealthState = { kind: "loading" } | { kind: "ready"; maxChars: number } | { kind: "error"; message: string };
 
@@ -37,6 +40,7 @@ export function HomePage() {
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const pasteArea = useRef<HTMLDivElement>(null);
 
   const loadHealth = useCallback((signal?: AbortSignal) => {
     setHealth({ kind: "loading" });
@@ -58,6 +62,15 @@ export function HomePage() {
     loadHealth(abort.signal);
     return () => abort.abort();
   }, [loadHealth]);
+
+  const pickExample = useCallback((example: ExampleArticle) => {
+    setText(example.body);
+    setSubmitError(null);
+    // Move to the filled box, so the next step (Check this article) is right there.
+    const box = pasteArea.current?.querySelector("textarea");
+    box?.scrollIntoView?.({ block: "center" });
+    box?.focus({ preventScroll: true });
+  }, []);
 
   async function submit(body: string) {
     setSubmitting(true);
@@ -84,7 +97,11 @@ export function HomePage() {
             what can't be settled.
           </p>
         </div>
-        <div className="flex max-w-3xl flex-col gap-3" aria-busy={health.kind === "loading" || undefined}>
+        <div
+          ref={pasteArea}
+          className="flex max-w-3xl flex-col gap-3"
+          aria-busy={health.kind === "loading" || undefined}
+        >
           {health.kind === "loading" && <p className="m-0 font-record text-label text-graphite">Getting ready…</p>}
           {health.kind === "error" && (
             <div className="flex flex-col items-start gap-3">
@@ -104,6 +121,7 @@ export function HomePage() {
                 submitting={submitting}
               />
               {submitError !== null && <AlertLine>{submitError}</AlertLine>}
+              <ExamplePicker onPick={pickExample} disabled={submitting} />
             </>
           )}
         </div>
@@ -116,8 +134,40 @@ export function HomePage() {
           </h2>
           <Stamp status="done" />
         </div>
-        <ProofLayout body={FIRST_PARAGRAPH} claims={FIRST_CLAIMS} linkMarks={false} />
+        <p className="m-0 max-w-[60ch] text-body text-ink">
+          A made up local news story. The checker confirmed the lighthouse date and the census, struck through the sea
+          wall's cost, and drew a pencil line under a claim no record can settle.
+        </p>
+        <ProofLayout body={SAMPLE_EXCERPT} claims={EXCERPT_CLAIMS} linkMarks={false} />
       </section>
     </div>
+  );
+}
+
+function ExamplePicker({ onPick, disabled }: { onPick: (example: ExampleArticle) => void; disabled: boolean }) {
+  return (
+    <section aria-labelledby="home-examples" className="flex flex-col gap-3 pt-2">
+      <h2 id="home-examples" className="m-0 font-record text-label font-bold text-graphite uppercase">
+        Or try an example
+      </h2>
+      <ul className="m-0 grid list-none gap-3 p-0 wide:grid-cols-3">
+        {EXAMPLES.map((example) => (
+          <li key={example.id} className="flex flex-col gap-2">
+            <Button
+              variant="secondary"
+              seedKey={`example-${example.id}`}
+              disabled={disabled}
+              onClick={() => onPick(example)}
+              aria-describedby={`example-${example.id}-teaser`}
+            >
+              {example.title}
+            </Button>
+            <p id={`example-${example.id}-teaser`} className="m-0 font-hand text-note text-graphite">
+              {example.teaser}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
