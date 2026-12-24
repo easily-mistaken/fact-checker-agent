@@ -75,6 +75,8 @@ function proof(page: Page) {
 
 const placed = DONE_CLAIMS.filter((c) => c.span_start !== null);
 const unplaced = DONE_CLAIMS.find((c) => c.span_start === null);
+/** The finished fixture has refuted claims, so its stamp names the errors found. */
+const DONE_STAMP = `${DONE_CLAIMS.filter((c) => c.verdict === "refuted").length} errors found`;
 
 test("paste an article, watch it get checked live, and read the result", async ({ page }) => {
   await answerHappyPath(page);
@@ -83,7 +85,7 @@ test("paste an article, watch it get checked live, and read the result", async (
   await page.getByRole("button", { name: "Check this article" }).click();
   await expect(page).toHaveURL(`/check/${ARTICLE_ID}`);
 
-  await expect(stamp(page)).toHaveText("checked");
+  await expect(stamp(page)).toHaveText(DONE_STAMP);
   await expect(stamp(page)).toHaveCSS("text-transform", "uppercase");
   await expect(page.getByRole("region", { name: "Summary" })).toContainText(REPORT.summary);
   await expect(proof(page).locator(".mark")).toHaveCount(placed.length);
@@ -104,7 +106,7 @@ test("click a mark to focus its claim card, then open its votes", async ({ page 
   await page.goto(`/check/${ARTICLE_ID}`);
   const claim = placed[2];
   if (claim === undefined) throw new Error("fixture");
-  await expect(stamp(page)).toHaveText("checked");
+  await expect(stamp(page)).toHaveText(DONE_STAMP);
   await proof(page).locator(`#mark-${claim.id}`).click();
 
   const card = claimList(page).locator(`#claim-${claim.id}`);
@@ -139,7 +141,7 @@ test("a failed check shows its error and partial marks, and Try again runs it to
   await expect(proof(page).locator(".mark-supported")).toHaveCount(2);
 
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(stamp(page)).toHaveText("checked");
+  await expect(stamp(page)).toHaveText(DONE_STAMP);
   await expect(page.getByRole("heading", { name: "LLMTimeout" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Summary" })).toBeVisible();
 });
@@ -158,7 +160,7 @@ test("the finished page passes axe in both themes and never scrolls sideways at 
     const page = await context.newPage();
     await answerHappyPath(page);
     await page.goto(`/check/${ARTICLE_ID}`);
-    await expect(stamp(page)).toHaveText("checked");
+    await expect(stamp(page)).toHaveText(DONE_STAMP);
     const results = await new AxeBuilder({ page }).analyze();
     const summary = results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
     expect(summary, colorScheme).toEqual([]);
@@ -168,7 +170,7 @@ test("the finished page passes axe in both themes and never scrolls sideways at 
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
   await answerHappyPath(page);
   await page.goto(`/check/${ARTICLE_ID}`);
-  await expect(stamp(page)).toHaveText("checked");
+  await expect(stamp(page)).toHaveText(DONE_STAMP);
   const [scrollWidth, clientWidth] = await page.evaluate(() => [
     document.documentElement.scrollWidth,
     document.documentElement.clientWidth,
@@ -181,7 +183,7 @@ test("nothing animates on the finished page under reduced motion", async ({ brow
   const page = await browser.newPage({ reducedMotion: "reduce" });
   await answerHappyPath(page);
   await page.goto(`/check/${ARTICLE_ID}`);
-  await expect(stamp(page)).toHaveText("checked");
+  await expect(stamp(page)).toHaveText(DONE_STAMP);
   await expect(proof(page).locator(".mark[data-animate-in]").first()).toBeAttached(); // the live marks
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   await page.close();

@@ -10,6 +10,7 @@ import { foldRuns, MarginNoteGroup } from "./MarginNoteGroup";
 import { charCount, PasteBox } from "./PasteBox";
 import { ProofLayout } from "./ProofLayout";
 import { RoughShape, shapePaths } from "./RoughShape";
+import { Scorecard } from "./Scorecard";
 import { Stamp, stampText } from "./Stamp";
 import { retryText, StatusLine, statusText } from "./StatusLine";
 import { SummaryBox } from "./SummaryBox";
@@ -387,6 +388,37 @@ describe("StatusLine (AC-7)", () => {
   });
 });
 
+describe("Scorecard", () => {
+  it("shows a large count, sign, and word per verdict, and a bar split in proportion", () => {
+    const { container } = render(<Scorecard counts={{ supported: 22, refuted: 3, unverifiable: 2 }} />);
+    const tiles = [...container.querySelectorAll("[data-verdict]")];
+    expect(tiles.map((t) => t.textContent)).toEqual(["22 supported", "3 refuted", "2 unverifiable"]);
+    expect(screen.queryAllByRole("button")).toHaveLength(0); // no onFilter: plain counts
+    const segments = [...container.querySelectorAll<HTMLElement>("[data-segment]")];
+    expect(segments.map((s) => [s.dataset.segment, s.style.flexGrow])).toEqual([
+      ["supported", "22"],
+      ["refuted", "3"],
+      ["unverifiable", "2"],
+    ]);
+    expect(container.querySelector("[aria-hidden='true'] [data-segment]")).not.toBeNull();
+  });
+
+  it("makes each count above zero a toggle that picks its verdict", async () => {
+    const onFilter = vi.fn();
+    render(<Scorecard counts={{ supported: 4, refuted: 1, unverifiable: 0 }} filter="refuted" onFilter={onFilter} />);
+    expect(screen.getByRole("button", { name: "1 refuted" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "4 supported" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "0 unverifiable" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "4 supported" }));
+    expect(onFilter).toHaveBeenCalledWith("supported");
+  });
+
+  it("draws no bar when there are no verdicts yet", () => {
+    const { container } = render(<Scorecard counts={{ supported: 0, refuted: 0, unverifiable: 0 }} />);
+    expect(container.querySelector("[data-segment]")).toBeNull();
+  });
+});
+
 describe("Stamp (AC-7)", () => {
   it.each([
     ["done", 0, "checked"],
@@ -397,6 +429,21 @@ describe("Stamp (AC-7)", () => {
     ["failed", 2, "could not finish"],
   ] as const)("%s with %s failed says %s", (status, failed, text) => {
     expect(stampText(status, failed)).toBe(text);
+  });
+
+  it.each([
+    [0, 1, "1 error found"],
+    [0, 3, "3 errors found"],
+    [2, 1, "1 error found · 2 claims failed"],
+    [0, 0, "checked"],
+  ] as const)("done with %s failed and %s refuted says %s", (failed, refuted, text) => {
+    expect(stampText("done", failed, refuted)).toBe(text);
+  });
+
+  it("stamps found errors in refuted red, and a failed article still could not finish", () => {
+    render(<Stamp status="done" refutedClaims={3} />);
+    expect(screen.getByText("3 errors found").closest("p")).toHaveClass("text-refuted", "stamp-thump");
+    expect(stampText("failed", 0, 4)).toBe("could not finish");
   });
 
   it("shows nothing before done or failed, and defaults failed claims to 0", () => {

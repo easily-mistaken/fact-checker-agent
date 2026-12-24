@@ -19,6 +19,8 @@
   --supported-fill: #cfe8b0;
   --refuted: #b8372a;
   --refuted-fill: #f6d3ca;
+  --desk: #ddd2bd;
+  --sheet-shadow: #3b2e1a38;
 
   /* Type faces: print for the article, hand for the checker, record for the system */
   --face-print: "Newsreader", Georgia, "Times New Roman", serif;
@@ -82,6 +84,8 @@
     --supported-fill: #3e5a33;
     --refuted: #f08a7a;
     --refuted-fill: #5a2e2a;
+    --desk: #16181d;
+    --sheet-shadow: #000000a6;
   }
 }
 
@@ -90,6 +94,7 @@
   --color-*: initial;
   --color-paper: var(--paper);
   --color-paper-raised: var(--paper-raised);
+  --color-desk: var(--desk);
   --color-ink: var(--ink);
   --color-stamp-ink: var(--stamp-ink);
   --color-graphite: var(--graphite);

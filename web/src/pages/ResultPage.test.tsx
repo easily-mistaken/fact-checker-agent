@@ -154,7 +154,9 @@ describe("composition (AC-10)", () => {
       "result-claims",
     ]);
     expect(screen.getByText("checked", { selector: "div[data-status] span" })).toBeInTheDocument();
-    expect(screen.getByText("checked", { selector: "p[data-status] span" })).toBeInTheDocument(); // the stamp
+    const refuted = DONE_CLAIMS.filter((c) => c.verdict === "refuted").length;
+    // The stamp names the errors it found.
+    expect(screen.getByText(`${refuted} errors found`, { selector: "p[data-status] span" })).toBeInTheDocument();
     expect(screen.getByText(REPORT.summary)).toBeInTheDocument();
     expect(document.title).toBe("Checked · factcheck");
     expect(FakeEventSource.instances).toHaveLength(0);
@@ -326,7 +328,7 @@ describe("every state (AC-16 to AC-19)", () => {
       resource("done", { claims: MIXED_CLAIMS.map((c) => (c.status === "pending" ? (DONE_CLAIMS[c.idx] ?? c) : c)) }),
     );
     expect(document.title).toBe("Partly checked · factcheck");
-    expect(screen.getByText("partly checked · 1 claim failed")).toBeInTheDocument();
+    expect(screen.getByText(/^\d+ errors? found · 1 claim failed$/)).toBeInTheDocument();
   });
 });
 
