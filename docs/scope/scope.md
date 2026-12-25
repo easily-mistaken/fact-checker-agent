@@ -260,6 +260,7 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **API auth, CORS, and rate limiting**: needed before any exposure beyond localhost; the API ships with none, bound to 127.0.0.1. The results page (spec 0015) stays localhost only and makes submitting one click away, so this matters more now · needs a decision · from spec 0010
 - **Recent checks list**: a list of past fact checks on the home page; there is no list endpoint today · needs a decision · from spec 0015
 - **Pushed stream wake up**: `LISTEN/NOTIFY` (one listener per API process) in place of the 0.5 s poll, if measured poll load or latency ever matters · needs a decision · from spec 0014
+- **Results page polish**: link a mark and its margin note on hover (hovering either one lights up the other), and an animated hero on the home page that draws the sample's marks in. Nice to have, not needed · from the desk sheet and scorecard work
 - **Per vote stream events**: a vote tally filling one vote at a time; left out on purpose, and spec 0015 keeps them out · needs a decision · from spec 0014
 - **Shared LLM rate limiter across workers**: limits are each process's share today (set by hand as the key's limit divided by workers); a Postgres backed shared window only if measured 429 rates show the share wastes too much · needs a decision · from spec 0011
 

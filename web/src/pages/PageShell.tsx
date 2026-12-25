@@ -38,14 +38,6 @@ export function PageShell({ children }: PageShellProps) {
               </Link>
             </li>
             <li>
-              <Link
-                to="/design"
-                className="inline-flex min-h-11 items-center font-record text-label font-bold text-stamp-ink uppercase underline-offset-4 hover:underline"
-              >
-                Design system
-              </Link>
-            </li>
-            <li>
               <a
                 href={REPO_URL}
                 target="_blank"
