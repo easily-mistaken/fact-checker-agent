@@ -35,8 +35,8 @@ const AC2_PAIRS = [
 describe("token parity (AC-1)", () => {
   it("finds tokens in both files", () => {
     expect(Object.keys(css.light).length).toBeGreaterThan(30);
-    expect(Object.keys(css.dark)).toHaveLength(11);
-    expect(Object.keys(doc.colours)).toHaveLength(11);
+    expect(Object.keys(css.dark)).toHaveLength(13);
+    expect(Object.keys(doc.colours)).toHaveLength(13);
   });
 
   it("records every colour token with the same paper and chalkboard values", () => {

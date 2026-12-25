@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Verdict } from "../lib/verdict";
 import { RoughShape } from "./RoughShape";
 
@@ -15,6 +16,8 @@ export interface SummaryBoxProps {
   filter?: Verdict | null;
   /** Called with the verdict whose count was pressed. */
   onFilter?: (verdict: Verdict) => void;
+  /** Shown above the summary text, such as the verdict `Scorecard`. */
+  children?: ReactNode;
 }
 
 const COUNT_SENTENCE = /^(Checked \d+ claims?: )(\d+) supported, (\d+) refuted, (\d+) unverifiable\./;
@@ -58,11 +61,15 @@ export function SummaryBox({
   headingLevel = 2,
   filter = null,
   onFilter,
+  children,
 }: SummaryBoxProps) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const counts = onFilter === undefined ? null : COUNT_SENTENCE.exec(summary);
   return (
-    <section className="relative flex flex-col gap-2 rounded-md bg-paper-raised p-6" aria-label={heading}>
+    <section
+      className="relative flex flex-col gap-4 rounded-md bg-paper-raised p-6 shadow-[0_2px_6px_-2px_var(--sheet-shadow)]"
+      aria-label={heading}
+    >
       <RoughShape
         shape="box"
         seedKey="summary-box"
@@ -71,6 +78,7 @@ export function SummaryBox({
         className="pointer-events-none absolute inset-0 size-full"
       />
       <Heading className="relative m-0 font-record text-label font-bold text-graphite uppercase">{heading}</Heading>
+      {children}
       {counts === null || onFilter === undefined ? (
         <p className="relative m-0 font-print text-article text-ink">{summary}</p>
       ) : (

@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { Button } from "../components/Button";
 import { ClaimCard } from "../components/ClaimCard";
 import { ProofLayout } from "../components/ProofLayout";
+import { Scorecard } from "../components/Scorecard";
 import { Stamp } from "../components/Stamp";
 import { type RetryWait, StatusLine } from "../components/StatusLine";
 import { SummaryBox } from "../components/SummaryBox";
@@ -345,7 +346,7 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
             announce={false}
           />
         </div>
-        <Stamp status={status} failedClaims={totals?.failed ?? 0} />
+        <Stamp status={status} failedClaims={totals?.failed ?? 0} refutedClaims={totals?.refuted ?? 0} />
       </header>
 
       {(duplicate || state.connection === "polling" || noClaims || manyClaims) && (
@@ -371,11 +372,13 @@ function ResultView({ id, start, duplicate }: { id: string; start: ArticleResour
       )}
 
       {status === "done" && report !== null && (
-        <SummaryBox
-          summary={report.summary}
-          filter={category === "all" || category === "pending" || category === "failed" ? null : category}
-          onFilter={showList ? pickVerdict : undefined}
-        />
+        <SummaryBox summary={report.summary}>
+          <Scorecard
+            counts={counts}
+            filter={category === "supported" || category === "refuted" || category === "unverifiable" ? category : null}
+            onFilter={showList ? pickVerdict : undefined}
+          />
+        </SummaryBox>
       )}
 
       <section aria-label="The article">

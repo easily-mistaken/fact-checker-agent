@@ -15,7 +15,7 @@ export interface PageShellProps {
 
 export function PageShell({ children }: PageShellProps) {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="sheet mx-auto flex min-h-screen w-full max-w-6xl flex-col wide:min-h-[calc(100vh-96px)]">
       <a
         href="#main"
         className="sr-only font-record text-label font-bold text-stamp-ink uppercase focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-10 focus:inline-flex focus:min-h-11 focus:items-center focus:bg-paper-raised focus:px-4"

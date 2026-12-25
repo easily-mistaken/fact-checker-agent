@@ -48,6 +48,8 @@ Token values are defined once, in `web/src/styles/tokens.css`. This table must m
 | `--supported-fill` | `#cfe8b0` | `#3e5a33` | the highlighter band |
 | `--refuted` | `#b8372a` | `#f08a7a` | ✗ sign, the strike, refuted label and tally |
 | `--refuted-fill` | `#f6d3ca` | `#5a2e2a` | reserved for the sketchy strength; unused at the balanced strength |
+| `--desk` | `#ddd2bd` | `#16181d` | the desk the page sheet lies on; no text ever sits on it |
+| `--sheet-shadow` | `#3b2e1a38` | `#000000a6` | the sheet's and cards' shadows (with alpha); never a text colour |
 
 ## Contrast
 
@@ -172,8 +174,9 @@ All in `web/src/components/`, one file each, typed props, no data fetching. The 
 | `StatusLine` | queued, extracting, verifying, synthesising ("checking…", with "N of M claims done" when both are known), done ("checked"), failed ("could not finish"); queued after a snag (`retry`: "Hit a snag, trying again at <time> (attempt N)", or "… trying again now …"); not a live region (`announce={false}`, for a page that announces progress itself) |
 | `ClaimCard` | each claim state; with a "show in the article" link, or without when the claim has no mark; once its votes are in, a native `<details>` "Show the K votes" listing each vote (verdict, self confidence, reasoning, model · prompt; a failed vote with its error type), left out with `showVotes={false}`; selected (`selected`: the box in `--stamp-ink` at ink weight, for the card the URL hash names); focusable by script (`tabIndex={-1}`) |
 | `UnplacedClaimNote` | no span; every word covered by a shorter claim |
-| `SummaryBox` | the report summary |
-| `Stamp` | CHECKED; PARTLY CHECKED · N CLAIMS FAILED; COULD NOT FINISH; nothing before `done` or `failed` |
+| `SummaryBox` | the report summary, with an optional slot above the text (the results page puts the `Scorecard` there) |
+| `Scorecard` | one large count per verdict with its sign and word, then a hand bordered bar split in proportion (unverifiable as a pencil hatch, `aria-hidden`); with `onFilter`, each count above zero is a toggle that picks its verdict in the claim list |
+| `Stamp` | N ERRORS FOUND in refuted red when claims were refuted (· N CLAIMS FAILED if some failed); else CHECKED or PARTLY CHECKED · N CLAIMS FAILED; COULD NOT FINISH; nothing before `done` or `failed`. It lands with a short press (`stamp-thump`, motion allowed only) |
 | `ProofLayout` | paragraphs with their margin notes beside them from 1024px, stacked under them below; unplaced claims after the text; drawing in every mark (`animateIn`) or only the marks of the claim ids in `animateIds` (the verdicts that arrived live) |
 
 The tally's accessible name always states the count in words (N = votes with the claim's verdict, K = all votes, F = failed votes): "N of K votes say <verdict>", plus ", F failed" when F > 0, plus ", no majority" when N is not more than half of the ok votes; "all K votes failed"; "votes not in yet" for a pending claim.
@@ -181,6 +184,7 @@ The tally's accessible name always states the count in words (N = votes with the
 ## Layout
 
 - `ProofLayout` is a CSS grid. From 1024px wide: the article column (`--measure`) and the margin column (`--margin-column`) side by side, with a `--rule` hairline between. Below 1024px: one column, each paragraph's notes stacked under it.
+- The page is a sheet of paper on a desk (`.sheet` in `base.css`): masthead, page, and footer sit on one `--paper` sheet with a faint grain, and from 1024px wide it floats on `--desk` with a `--sheet-shadow` and a second sheet peeking out beneath. Below 1024px the sheet fills the screen. No text ever sits on the desk.
 - Nothing scrolls sideways at 360px wide.
 - In the DOM, each paragraph is followed by its notes, so reading order and tab order match.
 
