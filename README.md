@@ -38,18 +38,12 @@ some fail, the model doesn't answer the same way twice, and its output can come 
 
 ## How it works
 
-> **Diagrams:** [how it works](docs/how-it-works.excalidraw) · [architecture](docs/architecture.excalidraw) (Excalidraw files: open at [excalidraw.com](https://excalidraw.com) or in the VS Code extension)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+  <img src="docs/images/how-it-works.svg" alt="How it works: the article is normalized and given an ID, the LLM extracts claims, code locates each claim's span, the LLM casts k votes per claim, code tallies them, the LLM writes a summary whose numbers code checks, and the verdicts come out. A real claim is followed through: born in Warsaw in 1869, claim 7, characters 122 to 152, votes supported, refuted, refuted, refuted at medium confidence, a red strike on 1869.">
+</picture>
 
-```mermaid
-flowchart LR
-    A[Article] --> N[Normalize<br/>+ content hash ID]
-    N --> E["extract@v1<br/>(1 call)"]
-    E --> S[Span cascade<br/>exact → normalized → fuzzy]
-    S --> C[(Claims<br/>IDs + spans set in code)]
-    C --> V["verify@v1<br/>k votes × n claims<br/>in parallel, semaphore-capped"]
-    V --> T[Pure tally<br/>majority + agreement]
-    T --> R[Verdicts<br/>+ vote breakdown]
-```
+<sub>Editable source: [docs/how-it-works.excalidraw](docs/how-it-works.excalidraw), open it at [excalidraw.com](https://excalidraw.com) or in the VS Code extension.</sub>
 
 **1. Extract.** One call with a strong model turns the article into *atomic, self-contained* claims. Opinions are
 dropped, compound sentences are split, and pronouns are resolved ("He has 100 centuries" becomes "Sachin Tendulkar
@@ -198,9 +192,16 @@ Next, each waiting on a design decision:
 - [ ] **Cross-model voting**: votes from two or three providers, weighted against unweighted, compared on accuracy, cost and latency
 - [ ] **Web-search evidence**: verification backed by search results per claim, compared with today's verifier on the same eval set
 
-## Project layout
+## Architecture
 
-How these parts connect at run time: [docs/architecture.excalidraw](docs/architecture.excalidraw).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img src="docs/images/architecture.svg" alt="Architecture: the browser talks to the FastAPI API over HTTP and gets live updates over SSE; the API and the CLI reach Postgres, which is the job queue, through the Store port; several resumable workers take leases and write results, running the pure pipeline, which renders versioned prompts and calls OpenAI through an LLM client with retries and pacing; the evals harness scores the pipeline.">
+</picture>
+
+<sub>Editable source: [docs/architecture.excalidraw](docs/architecture.excalidraw).</sub>
+
+## Project layout
 
 ```text
 src/factcheck/
