@@ -314,6 +314,8 @@ web/               # React + Vite results UI, served by `factcheck serve` from w
 
 <div align="center">
 
-Built by [**@easily-mistaken**](https://github.com/easily-mistaken). Questions, ideas or opportunities: open an issue or reach out on GitHub.
+Built by [**@easily-mistaken**](https://github.com/easily-mistaken).
+
+Questions, ideas or opportunities: [LinkedIn](https://www.linkedin.com/in/prajjwal-choubey/) · [Email](mailto:choubeyprajjwal@gmail.com) · [X](https://x.com/xprajjwal_), or open an issue for anything about the code.
 
 </div>
