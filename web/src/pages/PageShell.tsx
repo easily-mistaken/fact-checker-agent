@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { RoughShape } from "../components/RoughShape";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { buttonVariants } from "../components/ui/button";
 import { cn } from "../lib/cn";
 
@@ -38,12 +39,7 @@ export function PageShell({ children }: PageShellProps) {
               </Link>
             </li>
             <li>
-              <Link
-                to="/design"
-                className="inline-flex min-h-11 items-center font-record text-label font-bold text-stamp-ink uppercase underline-offset-4 hover:underline"
-              >
-                Design system
-              </Link>
+              <ThemeToggle />
             </li>
             <li>
               <a

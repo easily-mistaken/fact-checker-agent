@@ -4,6 +4,7 @@ import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARTICLE_ID, DONE, FAILED, FAILED_ID } from "../e2e/fixtures";
 import { App } from "./App";
+import { THEME_KEY } from "./lib/theme";
 import { articleTitle } from "./lib/title";
 import { REPO_URL } from "./pages/PageShell";
 import { SAMPLE_BODY } from "./pages/sample";
@@ -74,22 +75,34 @@ describe("the page shell (AC-8)", () => {
     expect(screen.getByRole("main")).toHaveAttribute("id", "main");
   });
 
-  it("links to both pages from the main navigation", () => {
+  it("links home and to the repository from the main navigation, not to the design page", () => {
     renderAt("/nowhere");
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Check an article" })).toHaveAttribute("href", "/");
-    expect(within(nav).getByRole("link", { name: "Design system" })).toHaveAttribute("href", "/design");
+    expect(within(nav).queryByRole("link", { name: "Design system" })).not.toBeInTheDocument();
     const star = within(nav).getByRole("link", { name: /^Star on GitHub\s*\(opens in a new tab\)$/ });
     expect(star).toHaveAttribute("href", REPO_URL);
     expect(star).toHaveAttribute("target", "_blank");
     expect(star).toHaveAttribute("rel", "noreferrer");
   });
 
-  it("takes you to another page without a reload", async () => {
+  it("switches the theme from the main navigation and remembers it", async () => {
     renderAt("/");
-    await userEvent.click(screen.getByRole("link", { name: "Design system" }));
-    expect(window.location.pathname).toBe("/design");
-    expect(screen.getByRole("heading", { level: 1, name: "The editor's proof" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    await userEvent.click(within(nav).getByRole("button", { name: "Switch to dark theme" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem(THEME_KEY)).toBe("dark");
+    await userEvent.click(within(nav).getByRole("button", { name: "Switch to light theme" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    window.localStorage.clear();
+    delete document.documentElement.dataset.theme;
+  });
+
+  it("takes you to another page without a reload", async () => {
+    renderAt("/design");
+    await userEvent.click(screen.getByRole("link", { name: "Check an article" }));
+    expect(window.location.pathname).toBe("/");
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 });
 

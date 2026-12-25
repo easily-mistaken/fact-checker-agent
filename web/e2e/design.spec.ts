@@ -25,6 +25,30 @@ test("axe finds nothing in either theme, and the theme follows the system", asyn
   expect(values[0]).not.toBe(values[1]);
 });
 
+test("the theme toggle overrides the system both ways and survives a reload", async ({ browser }) => {
+  for (const [colorScheme, other] of [
+    ["light", "dark"],
+    ["dark", "light"],
+  ] as const) {
+    const context = await browser.newContext({ colorScheme });
+    const page = await context.newPage();
+    await page.goto("/design");
+    const system = await paper(page);
+    await page.getByRole("button", { name: `Switch to ${other} theme` }).click();
+    const chosen = await paper(page);
+    expect(chosen, colorScheme).not.toBe(system);
+    await page.reload();
+    await expect(page.getByRole("button", { name: `Switch to ${colorScheme} theme` })).toBeVisible();
+    expect(await paper(page), `${colorScheme} after reload`).toBe(chosen);
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(
+      results.violations.map((v) => v.id),
+      `${other} chosen`,
+    ).toEqual([]);
+    await context.close();
+  }
+});
+
 test("nothing animates with reduced motion", async ({ browser }) => {
   const page = await browser.newPage({ reducedMotion: "reduce" });
   await page.goto("/design");

@@ -47,6 +47,15 @@ describe("token parity (AC-1)", () => {
     }
   });
 
+  it("gives the toggle's dark choice exactly the system's chalkboard values", () => {
+    expect(css.darkChoice).toEqual(css.dark);
+  });
+
+  it("fails when the two chalkboard blocks drift", () => {
+    const drifted = parseTokensCss(tokensCss.replace(/(data-theme="dark"\] \{[\s\S]*?--ink: )#ece8df/, "$1#ece8de"));
+    expect(drifted.darkChoice).not.toEqual(drifted.dark);
+  });
+
   it("records every other token with the same value, and none is missing from either file", () => {
     const cssOther = Object.keys(css.light).filter((name) => !(name in css.dark));
     expect(Object.keys(doc.scale).sort()).toEqual(cssOther.sort());

@@ -1,7 +1,8 @@
 /*
  * The editor's proof: every token value, defined once (spec 0013, AC-1 to AC-3).
  * design.md records the same names and values; a Vitest test fails when the two drift.
- * Paper is the default theme; chalkboard follows prefers-color-scheme: dark. There is no toggle.
+ * Paper is the default theme; chalkboard follows prefers-color-scheme: dark. The theme toggle (lib/theme.ts)
+ * overrides the system with data-theme on <html>; the two chalkboard blocks below must match (test).
  */
 
 :root {
@@ -71,7 +72,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     /* Colour: chalkboard (dark) */
     --paper: #22262d;
     --paper-raised: #2a2f37;
@@ -87,6 +88,29 @@
     --desk: #16181d;
     --sheet-shadow: #000000a6;
   }
+}
+
+/* A dark choice from the toggle; the same values as the block above. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* Colour: chalkboard (dark) */
+  --paper: #22262d;
+  --paper-raised: #2a2f37;
+  --ink: #ece8df;
+  --stamp-ink: #afc0f0;
+  --graphite: #b7bcc6;
+  --rule: #4a505a;
+  --border: #8e95a1;
+  --supported: #9bd58a;
+  --supported-fill: #3e5a33;
+  --refuted: #f08a7a;
+  --refuted-fill: #5a2e2a;
+  --desk: #16181d;
+  --sheet-shadow: #000000a6;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 /* The tokens as Tailwind v4 theme values: utilities such as bg-paper, text-ink, font-hand. */

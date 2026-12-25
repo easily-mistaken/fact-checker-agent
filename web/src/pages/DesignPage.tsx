@@ -14,6 +14,7 @@ import { VerdictLabel } from "../components/VerdictLabel";
 import { VerdictMark } from "../components/VerdictMark";
 import { VoteTally } from "../components/VoteTally";
 import { segmentArticle } from "../lib/segments";
+import { subscribeTheme } from "../lib/theme";
 import { ARTICLE_STATUSES, CLAIM_STATES, type ClaimView, claimAnchor, type Vote } from "../lib/verdict";
 import { SAMPLE_BODY, SAMPLE_CLAIMS, SAMPLE_SUMMARY } from "./sample";
 
@@ -91,9 +92,7 @@ function useTokenValues(names: readonly string[]): Record<string, string> {
       setValues(Object.fromEntries(names.map((name) => [name, style.getPropertyValue(name).trim()])));
     };
     read();
-    const dark = window.matchMedia?.("(prefers-color-scheme: dark)");
-    dark?.addEventListener("change", read);
-    return () => dark?.removeEventListener("change", read);
+    return subscribeTheme(read);
   }, [names]);
   return values;
 }

@@ -16,6 +16,13 @@ text, ready for a UI to highlight.
 
 </div>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/results-dark.png">
+    <img src="docs/images/results-light.png" width="860" alt="The results page for an article about Marie Curie: a scorecard of 22 supported, 3 refuted and 2 unverifiable claims, a red 3 errors found stamp, and the article with each claim marked by its verdict beside folded margin notes.">
+  </picture>
+</p>
+
 ---
 
 ## Why this project exists
@@ -174,31 +181,42 @@ reasoning behind them are in the repo:
 The build approach is **skateboard first**: ship the smallest usable whole, then grow it release by release, with
 each release still working.
 
-- [x] **Foundations**: stack, typed LLM contract, prompt registry, tooling and CI
-- [x] **Claim extraction**: atomic claims, span cascade, dedup and flags
-- [x] **Claim verification**: parallel *k*-vote verification, tally rule, partial-failure handling
-- [ ] **Report synthesis**: a 2–4 sentence summary, with every number in it checked in code against the real totals
-- [ ] **Evals**: seeded and adversarial datasets; recall, precision, accuracy by agreement level, unverifiable rate
-- [ ] **Async service**: FastAPI and Postgres, a transactional outbox, a resumable worker that never repeats a stored vote
-- [ ] **Hardening**: a shared rate-limit and backoff policy, plus a fault-injection suite (429s, timeouts, `kill -9`, duplicate delivery)
-- [ ] **Live UI**: claim spans highlighted by verdict, with verdicts streamed in over SSE as they land
+- [x] **Foundations**: stack, typed LLM contract, prompt registry, tooling and CI ([spec 0001](docs/specs/0001-stack-architecture/index.md))
+- [x] **Claim extraction**: atomic claims, span cascade, dedup and flags ([spec 0002](docs/specs/0002-claim-extraction.md))
+- [x] **Claim verification**: parallel *k*-vote verification, tally rule, partial-failure handling ([spec 0003](docs/specs/0003-claim-verification-voting/index.md))
+- [x] **Report synthesis**: a 2–4 sentence summary, with every number in it checked in code against the real totals ([spec 0004](docs/specs/0004-report-synthesis-cli-run/index.md))
+- [x] **Evals**: seeded and adversarial datasets; recall, precision, accuracy by agreement level, unverifiable rate ([0005](docs/specs/0005-eval-datasets/index.md), [0006](docs/specs/0006-eval-harness-scoring/index.md))
+- [x] **Async service**: Postgres as the job queue (the article row is the job, so no separate outbox), leases, a resumable worker that never repeats a stored vote, and the HTTP API ([0007](docs/specs/0007-data-model/index.md), [0008](docs/specs/0008-job-queue-leases/index.md), [0009](docs/specs/0009-resumable-pipeline-worker/index.md), [0010](docs/specs/0010-article-api/index.md))
+- [x] **Hardening**: a shared rate-limit and backoff policy, plus a fault-injection suite (429s, timeouts, `kill -9`, duplicate delivery) ([0011](docs/specs/0011-rate-limit-retry-policy/index.md), [0012](docs/specs/0012-fault-injection-suite/index.md))
+- [x] **Live UI**: claim spans marked by verdict in the article, with verdicts streamed in over SSE as they land ([0013](docs/specs/0013-design-system-ui-foundation/index.md), [0014](docs/specs/0014-live-verdict-stream/index.md), [0015](docs/specs/0015-fact-check-results-page/index.md))
 
-Further out: cross-model voting, web-search evidence, and cost and latency observability.
+Next, each waiting on a design decision:
+
+- [ ] **Observability**: traces, tokens, cost per article, p50/p95 latency; one query explains what an article cost and why it was slow
+- [ ] **Cross-model voting**: votes from two or three providers, weighted against unweighted, compared on accuracy, cost and latency
+- [ ] **Web-search evidence**: verification backed by search results per claim, compared with today's verifier on the same eval set
 
 ## Project layout
 
 ```text
 src/factcheck/
-├── llm/           # LLMClient protocol, OpenAI adapter (Responses API + Structured Outputs), fake client
-├── pipeline/      # pure core: extract, spans, verify, voting
+├── llm/           # LLMClient protocol, OpenAI adapter (Responses API + Structured Outputs), fake client, retry + rate limiter
+├── pipeline/      # pure core: extract, spans, verify, voting, report synthesis
 ├── prompts/       # versioned Jinja prompts + hash lock
+├── evals/         # eval datasets, judge, scoring, run records and baselines
+├── store.py       # the Store port and its errors
+├── db/            # Postgres schema, Alembic migrations, PostgresStore (also the job queue and event log)
+├── worker/        # the resumable pipeline worker
+├── api/           # FastAPI routes over the Store port, plus the live SSE stream
 ├── models.py      # domain types with invariant validators
 ├── config.py      # typed, validated settings
-└── cli.py         # Typer + Rich; the only place errors become exit codes
+└── cli.py         # Typer + Rich; the composition root and the only place errors become exit codes
 tests/
 ├── unit/          # offline, via FakeLLMClient
+├── db/            # Postgres tests, plus the fault-injection suite in db/chaos/
 ├── live/          # real API, opt-in
 └── fixtures/      # labelled articles and claims
+web/               # React + Vite results UI, served by `factcheck serve` from web/dist
 ```
 
 ---
