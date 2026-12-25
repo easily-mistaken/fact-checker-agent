@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { RoughShape } from "../components/RoughShape";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { buttonVariants } from "../components/ui/button";
 import { cn } from "../lib/cn";
 
@@ -36,6 +37,9 @@ export function PageShell({ children }: PageShellProps) {
               >
                 Check an article
               </Link>
+            </li>
+            <li>
+              <ThemeToggle />
             </li>
             <li>
               <a

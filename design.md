@@ -33,7 +33,7 @@ These are the rules a new page follows. They are recommendations in tone, but th
 
 ## Colour tokens
 
-Token values are defined once, in `web/src/styles/tokens.css`. This table must match it exactly (test). The theme follows your operating system: paper by default, chalkboard when you ask for dark. There is no toggle.
+Token values are defined once, in `web/src/styles/tokens.css`. This table must match it exactly (test). The theme follows your operating system (paper by default, chalkboard when you ask for dark) until you use the theme toggle in the masthead. Your choice is saved in the browser and set as `data-theme` on `<html>`, where a second chalkboard block in `tokens.css` reads it (a test keeps the two chalkboard blocks equal).
 
 | Token | Paper (light) | Chalkboard (dark) | Use |
 |---|---|---|---|
@@ -177,6 +177,7 @@ All in `web/src/components/`, one file each, typed props, no data fetching. The 
 | `SummaryBox` | the report summary, with an optional slot above the text (the results page puts the `Scorecard` there) |
 | `Scorecard` | one large count per verdict with its sign and word, then a hand bordered bar split in proportion (unverifiable as a pencil hatch, `aria-hidden`); with `onFilter`, each count above zero is a toggle that picks its verdict in the claim list |
 | `Stamp` | N ERRORS FOUND in refuted red when claims were refuted (· N CLAIMS FAILED if some failed); else CHECKED or PARTLY CHECKED · N CLAIMS FAILED; COULD NOT FINISH; nothing before `done` or `failed`. It lands with a short press (`stamp-thump`, motion allowed only) |
+| `ThemeToggle` | a masthead button with a sun or moon that names the theme a click gives ("Switch to light theme" or "Switch to dark theme"); the choice is saved and applied before the first render, and until then the page follows the system |
 | `ProofLayout` | paragraphs with their margin notes beside them from 1024px, stacked under them below; unplaced claims after the text; drawing in every mark (`animateIn`) or only the marks of the claim ids in `animateIds` (the verdicts that arrived live) |
 
 The tally's accessible name always states the count in words (N = votes with the claim's verdict, K = all votes, F = failed votes): "N of K votes say <verdict>", plus ", F failed" when F > 0, plus ", no majority" when N is not more than half of the ok votes; "all K votes failed"; "votes not in yet" for a pending claim.

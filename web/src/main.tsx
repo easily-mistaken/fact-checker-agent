@@ -9,6 +9,10 @@ import "./styles/base.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { applyStoredTheme } from "./lib/theme";
+
+// Before the first render, so a saved theme never flashes the other one.
+applyStoredTheme();
 
 const root = document.getElementById("root");
 if (root === null) {

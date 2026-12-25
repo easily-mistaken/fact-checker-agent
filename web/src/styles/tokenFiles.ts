@@ -10,6 +10,8 @@ export interface CssTokens {
   light: ColourTable;
   /** The variables the dark `prefers-color-scheme` block sets again. */
   dark: ColourTable;
+  /** The variables the toggle's `:root[data-theme="dark"]` block sets; must equal `dark`. */
+  darkChoice: ColourTable;
 }
 
 function normalise(value: string): string {
@@ -48,12 +50,18 @@ export function parseTokensCss(source: string): CssTokens {
   const text = source.replace(/\/\*[\s\S]*?\*\//g, "");
   const rootAt = text.search(/^:root\s*\{/m);
   const darkAt = text.search(/@media\s*\(prefers-color-scheme:\s*dark\)/);
-  if (rootAt < 0 || darkAt < 0) {
-    throw new Error("tokens.css needs a top level :root and a dark prefers-color-scheme block");
+  const choiceAt = text.search(/^:root\[data-theme="dark"\]\s*\{/m);
+  if (rootAt < 0 || darkAt < 0 || choiceAt < 0) {
+    throw new Error(
+      'tokens.css needs a top level :root, a dark prefers-color-scheme block, and :root[data-theme="dark"]',
+    );
   }
   const darkMedia = blockAfter(text, darkAt);
-  const darkRoot = blockAfter(darkMedia, darkMedia.search(/:root\s*\{/));
-  return { light: declarations(blockAfter(text, rootAt)), dark: declarations(darkRoot) };
+  return {
+    light: declarations(blockAfter(text, rootAt)),
+    dark: declarations(blockAfter(darkMedia, 0)),
+    darkChoice: declarations(blockAfter(text, choiceAt)),
+  };
 }
 
 export interface DesignTokens {

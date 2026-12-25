@@ -4,6 +4,7 @@ import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARTICLE_ID, DONE, FAILED, FAILED_ID } from "../e2e/fixtures";
 import { App } from "./App";
+import { THEME_KEY } from "./lib/theme";
 import { articleTitle } from "./lib/title";
 import { REPO_URL } from "./pages/PageShell";
 import { SAMPLE_BODY } from "./pages/sample";
@@ -83,6 +84,18 @@ describe("the page shell (AC-8)", () => {
     expect(star).toHaveAttribute("href", REPO_URL);
     expect(star).toHaveAttribute("target", "_blank");
     expect(star).toHaveAttribute("rel", "noreferrer");
+  });
+
+  it("switches the theme from the main navigation and remembers it", async () => {
+    renderAt("/");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    await userEvent.click(within(nav).getByRole("button", { name: "Switch to dark theme" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem(THEME_KEY)).toBe("dark");
+    await userEvent.click(within(nav).getByRole("button", { name: "Switch to light theme" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    window.localStorage.clear();
+    delete document.documentElement.dataset.theme;
   });
 
   it("takes you to another page without a reload", async () => {
