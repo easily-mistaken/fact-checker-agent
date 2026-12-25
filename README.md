@@ -38,7 +38,7 @@ some fail, the model doesn't answer the same way twice, and its output can come 
 
 ## How it works
 
-> **Diagrams:** [how it works](docs/how-it-works.excalidraw) follows one claim from the Marie Curie example through every step, and [the architecture](docs/architecture.excalidraw) shows the API, the Postgres job queue, the workers, and the LLM layer. GitHub shows these Excalidraw files as raw JSON: open them at [excalidraw.com](https://excalidraw.com) (drag the file in) or with the Excalidraw extension for VS Code.
+> **Diagrams:** [how it works](docs/how-it-works.excalidraw) · [architecture](docs/architecture.excalidraw) (Excalidraw files: open at [excalidraw.com](https://excalidraw.com) or in the VS Code extension)
 
 ```mermaid
 flowchart LR
